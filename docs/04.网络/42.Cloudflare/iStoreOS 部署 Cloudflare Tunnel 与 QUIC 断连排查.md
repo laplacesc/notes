@@ -180,7 +180,7 @@ flowchart LR
   D --> E[Cloudflare edge]
 ```
 
-Clash 日志也能对应上：`region1.v2.argotunnel.com:443 match RuleSet(cloudflare) using ☁️ 云服务[jxwu]`。
+上图记录的是修复前的链路。11 月 28 日修复前，Clash 日志确认 `region1.v2.argotunnel.com:7844` 命中 `RuleSet(cloudflare)`，经代理节点转发。修复后，隧道域名解析为真实 IP，Clash 按 `DIRECT` 转发，不再经过 VLESS 节点。详见 [OpenClash 配置笔记](/pages/b89971)第八节。
 
 **③ 判断是网络不通还是进程卡住。** 用同一个 token 在旁边启动一个临时连接器 `cf-test`，指定 `--protocol http2`，metrics 端口改为 `20242`，现网容器保持不动：
 
@@ -235,4 +235,5 @@ docker inspect cloudflared --format '{{index .Config.Labels "com.docker.compose.
 
 - **没有基于 `/ready` 的自动恢复。** 镜像里没有 shell，不能在 Compose 中配置 `healthcheck`。如果以后需要，可以在宿主机加 cron，执行 `curl -sf http://127.0.0.1:20241/ready || docker restart cloudflared`。截至本文，这一项**尚未部署**。
 - **`latest` 镜像版本不固定。** 每次 `docker compose pull` 都可能拉到新的大版本。需要稳定时，把镜像改为固定版本，如 `cloudflare/cloudflared:2026.11.2`。
-- **http2 依赖 TCP 443 出站。** 如果以后要切回 QUIC，必须先确认代理节点的 UDP 转发稳定，并配合 `/ready` 监控。
+- **HTTP/2 隧道连接使用出站 TCP 7844。** QUIC 则使用 UDP 7844；如果切回 QUIC，先验证 UDP 7844 连通性，再用 `/ready` 确认隧道正常。
+- **OpenClash 重启后 fake-ip 失效（已于 2026-11-28 修复）。** cloudflared 只在启动时解析一次 edge 地址，拿到的是 fake-ip；OpenClash 每天 04:00 更新订阅并重启后，旧 fake-ip 无法再对应回域名，隧道持续断开，直到容器重启才恢复。修复方式是把 `+.argotunnel.com`、`+.cftunnel.com` 加入 fake-ip 过滤，并为 `argotunnel.com`、`cftunnel.com` 和 `DST-PORT,7844` 添加 DIRECT 规则。排查和验证过程见 [iStoreOS 安装 OpenClash 与 Docker 代理配置](/pages/b89971) 第八节。修复后，OpenClash 重启期间隧道仍会中断约 15～20 秒，之后自动恢复。

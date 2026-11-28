@@ -12,7 +12,8 @@ tags:
   - openwrt
 description: >-
   记录 iStoreOS 24.10.5 上安装 OpenClash 0.48.002 的实际过程，包含 Firewall4
-  依赖、公钥登录、安装包校验、离线上传 ARM64 内核，以及 Docker 守护进程代理配置和容器恢复验证。
+  依赖、公钥登录、安装包校验、离线上传 ARM64 内核、Docker 守护进程代理配置和容器恢复验证，以及每日订阅更新重启导致 Cloudflare
+  Tunnel 断开的排查与 fake-ip 过滤修复。
 permalink: /pages/b89971
 ---
 
@@ -462,7 +463,178 @@ docker pull hello-world:latest
 
 代理配置已写入持久配置文件；本次没有重启整台设备验证。若代理运行在 Docker 容器中，还需要考虑代理容器尚未启动、其镜像又需要通过代理拉取的启动依赖。
 
-## 八、参考资料
+## 八、每日订阅更新导致 Cloudflare Tunnel 断开
+
+本节根据 2026-11-28 的排查记录整理。同一台设备上用 Docker（host 网络）运行 cloudflared，部署方式见 [iStoreOS 部署 Cloudflare Tunnel 与 QUIC 断连排查](/pages/d6c3dc)。
+
+### 1. 现象与相关配置
+
+OpenClash 开启了配置自动更新，crontab 中的任务为：
+
+```text
+0 4 * * * /usr/share/openclash/openclash.sh #openclash-cron-task
+```
+
+订阅有变化时，脚本会替换配置并重启 OpenClash，`/tmp/openclash_start.log` 中每天都有一次 `04:00 OpenClash Restart...`。与本问题有关的 UCI 配置：
+
+| 配置项 | 值 | 影响 |
+| --- | --- | --- |
+| `en_mode` | `fake-ip` | 设备本机解析域名也会拿到 `198.18.0.0/16`、`2001:2::/64` 的 fake-ip |
+| `store_fakeip` | `0` | 重启后不保留 fake-ip 与域名的映射 |
+| `router_self_proxy` | `1` | 路由器自身流量也进入 Clash |
+| `auto_update` / `auto_update_time` | `1` / `4` | 每天 04:00 更新订阅 |
+
+cloudflared 日志使用 UTC，UTC 20:00 对应北京时间 04:00。三次重启与隧道状态的对应关系：
+
+| OpenClash 重启（北京时间） | cloudflared 首条错误（UTC） | 恢复 |
+| --- | --- | --- |
+| 11-26 04:00:06 | 11-25T20:00:10Z `Error shutting down control stream: client disconnected` | 11-26T09:25Z 容器重启后 |
+| 11-27 04:00:05 | 11-26T20:00:09Z `connection with edge closed` | 未自行恢复 |
+| 11-28 04:00:05 | 11-27T20:00:09Z `Error shutting down control stream: client disconnected` | 11-28T07:05Z 容器重启后 |
+
+两次故障之间，`Serve tunnel error` 每小时有 20～50 条，偶尔有单条连接注册成功但很快又断开。只有执行 `docker restart cloudflared` 后，两条连接才能同时稳定注册。所以问题不是“重启时断一下”，而是重启后隧道一直恢复不了。
+
+### 2. 根因
+
+重启后的错误日志里，edge 地址始终是重启前拿到的那批 fake-ip：
+
+```text
+ERR Unable to establish connection with Cloudflare edge error="DialContext error: dial tcp 198.18.0.6:7844: i/o timeout"
+ERR Unable to establish connection with Cloudflare edge error="TLS handshake with edge error: EOF" ip=2001:2::4
+```
+
+而当时重新执行 `nslookup region1.v2.argotunnel.com 127.0.0.1`，返回的已经是另一个 fake-ip（`2001:2::7`）。
+
+```mermaid
+flowchart TD
+  A[cloudflared 启动时解析 region1/2.v2.argotunnel.com] --> B[拿到 fake-ip 198.18.0.x / 2001:2::x]
+  B --> C[04:00 订阅更新, OpenClash 重启]
+  C --> D[store_fakeip=0, 映射丢失]
+  D --> E[cloudflared 继续用旧 fake-ip 重试]
+  E --> F[Clash 无法还原域名, 连接超时或 TLS EOF]
+  F --> E
+```
+
+另外，隧道流量此前命中了订阅里的规则 `RULE-SET,cloudflare,☁️ 云服务`，Clash 日志为 `region1.v2.argotunnel.com:7844 match RuleSet(cloudflare) using ☁️ 云服务[jxwu]`。也就是说，隧道一直在经代理节点绕路，没有直连 Cloudflare。
+
+### 3. 修复：fake-ip 过滤加直连规则
+
+思路是让 argotunnel 域名解析到真实 IP，并且直连。这样即使 Clash 重启，cloudflared 手里的地址也仍然有效。只开启 `store_fakeip` 效果较弱：订阅一旦更换 fake-ip 网段，或者缓存被清掉，问题还会出现。
+
+以下在 **设备 SSH** 中执行。先备份：
+
+```bash
+mkdir -p /root/bak-openclash-20261128
+```
+
+```bash
+cp -a /etc/openclash/custom/openclash_custom_fake_filter.list /etc/openclash/custom/openclash_custom_rules.list /etc/config/openclash /root/bak-openclash-20261128/
+```
+
+在 `/etc/openclash/custom/openclash_custom_fake_filter.list` 中加入：
+
+```text
+#Cloudflare Tunnel (cloudflared 只在启动时解析 edge，fake-ip 重启失效会导致隧道断开)
++.argotunnel.com
++.cftunnel.com
+```
+
+在 `/etc/openclash/custom/openclash_custom_rules.list` 的 `rules:` 下加入。这个文件中的规则会插到订阅规则的最前面，所以优先级高于 `RULE-SET,cloudflare`：
+
+```yaml
+rules:
+- DOMAIN-SUFFIX,argotunnel.com,DIRECT #cloudflared tunnel edge 直连
+- DOMAIN-SUFFIX,cftunnel.com,DIRECT
+- DST-PORT,7844,DIRECT #cloudflared 以真实 IP 连接时按端口直连
+```
+
+`DST-PORT,7844` 用来兜底：如果连接只带真实 IP、不带域名，前两条域名规则匹配不上，就按 edge 端口直连。
+
+两个文件默认都不生效，需要打开对应开关。`blacklist` 表示列表中的域名不分配 fake-ip：
+
+```bash
+uci set openclash.config.custom_fakeip_filter=1
+```
+
+```bash
+uci set openclash.config.custom_fakeip_filter_mode=blacklist
+```
+
+```bash
+uci set openclash.config.enable_custom_clash_rules=1
+```
+
+```bash
+uci commit openclash
+```
+
+```bash
+/etc/init.d/openclash restart
+```
+
+这三个开关对应 LuCI 中 OpenClash 的「自定义 Fake-IP 过滤」和「自定义规则」，在页面里勾选效果相同。
+
+### 4. 验证
+
+检查生成的运行配置。重启时 OpenClash 会把订阅和自定义内容合并到 `/etc/openclash/<配置名>.yaml`：
+
+```bash
+grep -nE "argotunnel|cftunnel|7844|RULE-SET,cloudflare," /etc/openclash/laplace.yaml
+```
+
+本次 fake-ip-filter 位于第 200～201 行，三条 DIRECT 规则位于第 1200～1202 行，都排在 `RULE-SET,cloudflare`（第 1220 行）之前。
+
+检查 DNS 是否已返回真实地址：
+
+```bash
+nslookup region1.v2.argotunnel.com 127.0.0.1
+```
+
+本次返回 `2606:4700:a0::4`，不再是 `198.18.x.x` 或 `2001:2::x`。
+
+cloudflared 进程里还缓存着旧的 fake-ip，修改后需要**重启一次容器**：
+
+```bash
+docker restart cloudflared
+```
+
+之后查看健康状态和 Clash 日志：
+
+```bash
+curl -s http://127.0.0.1:20241/ready
+```
+
+```bash
+grep argotunnel /tmp/openclash.log | tail -2
+```
+
+本次 `/ready` 返回 `"readyConnections":4`，Clash 日志为 `match DomainSuffix(argotunnel.com) using DIRECT`。
+
+最后手动重启 OpenClash，模拟 04:00 的订阅更新，并每 5 秒查看一次 `/ready`：
+
+```text
+15:10:01  /etc/init.d/openclash restart
+15:10:14  {"status":503,"readyConnections":0}
+15:10:19  {"status":200,"readyConnections":4}
+```
+
+两次手动重启后，隧道都在约 15～20 秒内自动恢复，不需要再重启容器。本文写作时还没有经历过一次真实的 04:00 自动更新。
+
+### 5. 遗留与回滚
+
+- **重启期间仍会中断十几秒。** `DIRECT` 只表示 Clash 不经代理节点转发，路由器自身的 TCP 流量仍要先被 nftables 重定向到 Clash（`openclash_output` 链）。Clash 停止时，已建立的连接会被重置。要做到零中断，需要额外加 nftables 规则，让目的端口 7844 的流量跳过 Clash；这次没有改。
+- **其他启动时只解析一次的服务**也会遇到同样的问题，可以按同样方式加入 fake-ip 过滤。
+- **回滚：** 把备份文件恢复回原位置，然后关闭开关：
+
+```bash
+cp -a /root/bak-openclash-20261128/openclash_custom_fake_filter.list /root/bak-openclash-20261128/openclash_custom_rules.list /etc/openclash/custom/
+```
+
+```bash
+uci set openclash.config.custom_fakeip_filter=0; uci set openclash.config.enable_custom_clash_rules=0; uci commit openclash; /etc/init.d/openclash restart
+```
+
+## 九、参考资料
 
 - [OpenClash v0.48.002 发布说明及依赖清单](https://github.com/vernesong/OpenClash/releases/tag/v0.48.002)
 - [OpenClash 使用手册](https://github.com/vernesong/OpenClash/blob/dev/.github/skills/openclash-user-guide/SKILL.md)
