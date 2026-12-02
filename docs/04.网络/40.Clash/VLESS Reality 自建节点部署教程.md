@@ -33,7 +33,7 @@ Reality 让握手看起来像访问一个真实站点。这里把 Target 指向�
 
 | 项目 | 要求 |
 | --- | --- |
-| VPS | 境外，Ubuntu 24.04，443 和 80 端口空闲 |
+| VPS | 境外，Ubuntu 24.04 / 26.04，443 和 80 端口空闲 |
 | 域名 | 托管在 Cloudflare，用于一个子域名（下文用 `node.example.com`） |
 | 客户端 | Clash Verge / Mihomo 系 |
 
@@ -90,13 +90,15 @@ getent hosts node.example.com
 ### 4.1 安装并申请证书
 
 ```bash
-apt install -y nginx certbot
+apt-get -o DPkg::Lock::Timeout=900 install -y nginx certbot
 certbot certonly --webroot -w /var/www/html -d node.example.com \
   --deploy-hook 'systemctl reload nginx' \
   --register-unsafely-without-email --agree-tos --non-interactive
 ```
 
-`certbot.timer`（`systemctl list-timers certbot.timer`）负责定期续期。`--deploy-hook` 会在续期成功后重载 Nginx，让它使用新证书。不要关闭公网 TCP `80`，否则 Let’s Encrypt 无法完成 HTTP-01 验证。
+新装系统首次开机时，`unattended-upgrades` 会在后台批量升级并长时间占用 apt 锁，直接 `apt install` 会报 `Could not get lock /var/lib/dpkg/lock-frontend`。上面的 `DPkg::Lock::Timeout` 会等待锁释放。实测等待期间 SSH 会话可能被断开，可以用 `nohup` 在后台执行安装，完成后再检查 `nginx -v`、`certbot --version`。
+
+`certbot.timer`（`systemctl list-timers certbot.timer`）负责定期续期。`--deploy-hook` 会在续期成功后重载 Nginx，让它使用新证书。不要关闭公网 TCP `80`，否则 Let’s Encrypt 无法完成 HTTP-01 验证。通过非交互 SSH 手动执行 `certbot renew --dry-run` 时，Certbot 会先随机等待最多约 8 分钟，看起来像卡住；验证时加 `--no-random-sleep-on-renew`。
 
 ### 4.2 站点配置
 
@@ -136,7 +138,7 @@ ln -s /etc/nginx/sites-available/node.example.com /etc/nginx/sites-enabled/
 nginx -t && systemctl reload nginx
 ```
 
-> Ubuntu 24.04 的 Nginx 是 1.24，不支持独立的 `http2 on;` 指令，要写在 `listen` 行里（如上）。
+> `listen` 行的 `http2` 写法适用于 Ubuntu 24.04 自带的 Nginx 1.24，它不支持独立的 `http2 on;` 指令。Ubuntu 26.04 自带 Nginx 1.28（1.25.1 及以上），应改成 `listen 127.0.0.1:8443 ssl;` 加一行 `http2 on;`，旧写法在新版本中已弃用，会触发警告。
 
 如果是在已有站点上把 `0.0.0.0:8443` 改成 `127.0.0.1:8443`，旧监听可能阻止热重载。先 `nginx -t`，再 `systemctl restart nginx`，用 `ss -ltn 'sport = :8443'` 确认只监听回环。重启期间 HTTPS 回落会短暂不可用。
 
@@ -291,6 +293,7 @@ curl -s --resolve node.example.com:443:<服务器IP> https://node.example.com/ |
 | 改过服务端 SNI 后旧配置失效 | 客户端 `servername` 必须同步更新 |
 | 域名解析到 `198.18.x.x` | Clash fake-ip，见第 6 节提示 |
 | 域名连不上、IP 能连 | Cloudflare 记录是否误开橙云 |
+| Mihomo 日志出现 `REALITY authentication failed` | 服务端使用 `v26.9.9` 及以上内核时，检查 `reality-opts` 是否加了 `support-x25519mlkem768: true`，见第 6.3 节 |
 | 怀疑 443 被封 | 服务器上 `tcpdump -i eth0 port 443 -c 20`，客户端发起连接时收不到包，说明流量没到服务器，应换 IP 或机房 |
 | 替换 Xray 内核 | 3x-ui 用独立二进制 `/usr/local/x-ui/bin/xray-linux-amd64`，要先 `x-ui stop` 再替换 |
 
@@ -302,5 +305,5 @@ x-ui restart                         # 重启面板与 Xray
 x-ui settings                        # 查看面板凭据
 /usr/local/x-ui/bin/xray-linux-amd64 version
 nginx -t && systemctl reload nginx
-certbot renew --dry-run               # 验证证书续期
+certbot renew --dry-run --no-random-sleep-on-renew  # 验证证书续期
 ```
