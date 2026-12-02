@@ -1,6 +1,6 @@
 ---
 title: Wi-Fi 上网与有线内网并用：Windows 和 macOS 静态路由
-date: "2026-11-19 09:29:22"
+date: 2026-11-19 09:29:22
 categories:
   - 网络
 tags:
@@ -8,7 +8,9 @@ tags:
   - macos
   - 静态路由
 description: >-
-  记录 Windows 和 macOS 同时使用 Wi-Fi 上网与有线内网的方法，包含接口优先级、通过有线网关访问开发网段的永久静态路由，以及验证和回退步骤。
+  记录 Windows 和 macOS 同时使用 Wi-Fi
+  上网与有线内网的方法，包含接口优先级、通过有线网关访问开发网段的永久静态路由，以及验证和回退步骤。
+permalink: /pages/452ff1
 ---
 
 # Wi-Fi 上网与有线内网并用：Windows 和 macOS 静态路由
