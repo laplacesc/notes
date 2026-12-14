@@ -17,7 +17,7 @@ export const teekConfig = defineTeekConfig({
     bgStyle: "fullImg", // Banner 背景风格：pure 为纯色背景，partImg 为局部图片背景，fullImg 为全屏图片背景
     imgSrc: ["/wallpaper/chainsaw-man.jpg"], // Banner 图片链接。bgStyle 为 partImg 或 fullImg 时生效
     descStyle: "types", // 描述信息风格：default 为纯文字渲染风格（如果 description 为数组，则取第一个），types 为文字打印风格，switch 为文字切换风格
-    description: ["积跬步以至千里"], // 描述信息
+    description: ["为了待会去码头整点薯条"], // 描述信息
   },
   post: {
     coverImgMode: "full", // 文章封面图模式

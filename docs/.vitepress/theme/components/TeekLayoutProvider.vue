@@ -1,6 +1,6 @@
 <script setup lang="ts" name="TeekLayoutProvider">
 import { onMounted, nextTick, watch } from "vue";
-import { useRouter, getScrollOffset } from "vitepress";
+import { useRouter, getScrollOffset, withBase } from "vitepress";
 import Teek from "vitepress-theme-teek";
 import CalendarCard from "./CalendarCard.vue";
 import ContributeChart from "./ContributeChart.vue";
@@ -53,6 +53,11 @@ watch(
 
 <template>
   <Teek.Layout>
+    <template #teek-home-banner-name="{ name }">
+      <img class="home-banner-logo" :src="withBase('/site/logo.svg')" alt="" />
+      <h1 class="tk-banner-content__title">{{ name }}</h1>
+    </template>
+
     <template #teek-archives-top-before>
       <ContributeChart />
     </template>
@@ -68,6 +73,13 @@ watch(
 </template>
 
 <style lang="scss">
+.home-banner-logo {
+  display: block;
+  width: clamp(96px, 14vw, 160px);
+  margin: 0 auto 16px;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.35));
+}
+
 .tk-my.is-circle-bg {
   margin-bottom: 20px;
 

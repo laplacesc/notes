@@ -1,0 +1,60 @@
+<svg aria-label="Dawn Pond Refined Hero Mark on Light Surface" fill="none" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<clipPath id="dp-light-hex">
+<path d="M120 8 C134 8 144 13 156 20 L204 48 C216 55 222 65 222 79 L222 161 C222 175 216 185 204 192 L156 220 C144 227 134 232 120 232 C106 232 96 227 84 220 L36 192 C24 185 18 175 18 161 L18 79 C18 65 24 55 36 48 L84 20 C96 13 106 8 120 8 Z"></path>
+</clipPath>
+<linearGradient gradientUnits="userSpaceOnUse" id="dp-light-sky" x1="120" x2="120" y1="8" y2="139">
+<stop offset="0" stop-color="#FFAF75"></stop>
+<stop offset="0.65" stop-color="#FFD8BA"></stop>
+<stop offset="1" stop-color="#FFF4E6"></stop>
+</linearGradient>
+<radialGradient cx="120" cy="139" gradientUnits="userSpaceOnUse" id="dp-light-sun" r="68">
+<stop offset="0" stop-color="#FFAF75" stop-opacity="0.85"></stop>
+<stop offset="0.55" stop-color="#FFAF75" stop-opacity="0.32"></stop>
+<stop offset="1" stop-color="#FFAF75" stop-opacity="0"></stop>
+</radialGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dp-light-water" x1="120" x2="120" y1="139" y2="232">
+<stop offset="0" stop-color="#38A185"></stop>
+<stop offset="1" stop-color="#2E8C73"></stop>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dp-light-petal" x1="120" x2="120" y1="54" y2="139">
+<stop offset="0" stop-color="#FFFDF8"></stop>
+<stop offset="0.72" stop-color="#FFFDF8"></stop>
+<stop offset="1" stop-color="#E1F5DE"></stop>
+</linearGradient>
+<linearGradient gradientUnits="userSpaceOnUse" id="dp-light-petal-side" x1="120" x2="120" y1="74" y2="139">
+<stop offset="0" stop-color="#FFFDF8"></stop>
+<stop offset="0.68" stop-color="#FFFDF8"></stop>
+<stop offset="1" stop-color="#E1F5DE"></stop>
+</linearGradient>
+<radialGradient cx="120" cy="139" gradientUnits="userSpaceOnUse" id="dp-light-innershadow" r="118">
+<stop offset="0.82" stop-color="#0F1714" stop-opacity="0"></stop>
+<stop offset="1" stop-color="#0F1714" stop-opacity="0.16"></stop>
+</radialGradient>
+</defs>
+<g clip-path="url(#dp-light-hex)">
+<rect fill="url(#dp-light-sky)" height="140" width="240" x="0" y="0"></rect>
+<circle cx="120" cy="139" fill="url(#dp-light-sun)" r="68"></circle>
+<rect fill="url(#dp-light-water)" height="102" width="240" x="0" y="139"></rect>
+<g opacity="0.25" transform="translate(0, 139) scale(1, -0.52) translate(0, -139)">
+<path d="M120 139 C96 131 68 117 50 96 C74 96 100 109 120 139 Z" fill="#FFFDF8"></path>
+<path d="M120 139 C144 131 172 117 190 96 C166 96 140 109 120 139 Z" fill="#FFFDF8"></path>
+<path d="M120 139 C100 121 86 98 81 71 C99 84 112 108 120 139 Z" fill="#FFFDF8"></path>
+<path d="M120 139 C140 121 154 98 159 71 C141 84 128 108 120 139 Z" fill="#FFFDF8"></path>
+<path d="M120 139 C133 121 139 98 139 76 C139 58 131 44 120 34 C109 44 101 58 101 76 C101 98 107 121 120 139 Z" fill="#FFFDF8"></path>
+</g>
+<path d="M46 147 Q120 155 194 147" fill="none" opacity="0.55" stroke="#E1F5DE" stroke-linecap="round" stroke-width="1.5"></path>
+<path d="M68 161 Q120 168 172 161" fill="none" opacity="0.40" stroke="#E1F5DE" stroke-linecap="round" stroke-width="1.25"></path>
+<path d="M90 176 Q120 181 150 176" fill="none" opacity="0.26" stroke="#E1F5DE" stroke-linecap="round" stroke-width="1"></path>
+<path d="M120 139 C138 118 145 92 142 66 C135 52 128 44 120 39 C112 44 105 52 98 66 C95 92 102 118 120 139 Z" fill="url(#dp-light-petal)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C96 131 68 117 50 96 C74 96 100 109 120 139 Z" fill="url(#dp-light-petal-side)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C144 131 172 117 190 96 C166 96 140 109 120 139 Z" fill="url(#dp-light-petal-side)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C100 121 86 98 81 71 C99 84 112 108 120 139 Z" fill="url(#dp-light-petal-side)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C140 121 154 98 159 71 C141 84 128 108 120 139 Z" fill="url(#dp-light-petal-side)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C133 121 138 98 138 78 C138 60 130 46 120 37 C110 46 102 60 102 78 C102 98 107 121 120 139 Z" fill="url(#dp-light-petal)" stroke="#E9DCC6" stroke-linejoin="round" stroke-width="1.5"></path>
+<path d="M120 139 C112 132 107 122 106 112 C113 117 118 127 120 139 Z" fill="#FFAF75" opacity="0.9"></path>
+<path d="M120 139 C128 132 133 122 134 112 C127 117 122 127 120 139 Z" fill="#FFAF75" opacity="0.9"></path>
+<path d="M120 139 C125 130 127 119 127 110 C127 102 124 96 120 92 C116 96 113 102 113 110 C113 119 115 130 120 139 Z" fill="#FFAF75"></path>
+<path d="M120 8 C134 8 144 13 156 20 L204 48 C216 55 222 65 222 79 L222 161 C222 175 216 185 204 192 L156 220 C144 227 134 232 120 232 C106 232 96 227 84 220 L36 192 C24 185 18 175 18 161 L18 79 C18 65 24 55 36 48 L84 20 C96 13 106 8 120 8 Z" fill="url(#dp-light-innershadow)"></path>
+</g>
+</svg>
