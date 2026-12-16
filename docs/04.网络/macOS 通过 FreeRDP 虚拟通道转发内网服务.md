@@ -245,6 +245,36 @@ sdl-freerdp /v:<rdp-host> /u:<user> \
   INFO rdpflux.forwarding SOCKS5 listening on 127.0.0.1:1080
   ```
 
+#### 登录后自动启动 Agent（可选）
+
+每次手动双击 `start-agent.bat` 很繁琐，可以让 Windows 登录时自动运行它。
+
+**`/shell:` 在本环境无效。** FreeRDP 的 `/shell:` 参数（RDP Alternate Shell）在实测的主机上被忽略，登录后仍是普通桌面。服务端可能被组策略「在连接时启动程序」或 `fInheritInitialProgram=0` 挡掉，改这两处需要管理员权限，不建议为此修改。
+
+改用 Windows 启动目录：在远端按 `Win+R` 输入 `shell:startup`，新建 `rdp-tunnel.bat`：
+
+```bat
+@echo off
+:w
+if not exist "\\tsclient\tunnel\start-agent.bat" (timeout /t 1 /nobreak >nul & goto w)
+start "" "\\tsclient\tunnel\start-agent.bat"
+```
+
+- 循环等待 `\\tsclient\tunnel` 挂载完成再启动，不用猜延迟。
+- 只有这一个小文件落在目标机上，`win-python` 和 `RDPFlux` 仍留在共享盘。仍属于在目标机留文件，需确认符合团队安全策略。
+- 登录没带 `/drive:tunnel` 时脚本会一直轮询，没有副作用，关掉窗口即可。
+
+**断开连接时 agent 不会自动停。** Windows 默认保留已断开的会话，`python.exe` 继续在后台运行：
+
+| 操作 | agent |
+| --- | --- |
+| 关 FreeRDP 窗口 / `Ctrl+C`（普通断开） | 不停，进程留在断开的会话里 |
+| 在远程桌面里「开始 → 用户 → 注销」 | 随会话结束被杀 |
+
+- 用完建议**注销**而不是直接关窗口。
+- `shell:startup` 只在登录时触发，重连已有会话不会再跑一遍，因此重连后需要手动双击 `start-agent.bat`（或确认旧实例已退出），否则可能出现两个 agent 争用同一通道。
+- 未验证：`rdpflux.agent` 在虚拟通道断开后是否自行退出。可在断开后用 `tasklist | findstr python` 和 `agent.log` 末尾确认。
+
 ### 3. macOS 本地访问
 
 HTTPS 证书绑定原域名，把域名指向 `127.0.0.1` 即可保持原有端口与 SNI 访问：
@@ -289,6 +319,7 @@ git -c http.proxy=socks5h://127.0.0.1:1080 clone https://gitlab.internal.example
 | --- | --- | --- |
 | `xfreerdp` 报 `failed to open display` | `xfreerdp` 为 X11 客户端，macOS 无 X server | 改用 `sdl-freerdp` |
 | `Failed to load channel rdp2tcp` | Homebrew 版 FreeRDP 默认未编入 `rdp2tcp` 插件 | 按上文从同版本源码编译 `librdp2tcp-client.dylib` 放入 `lib/freerdp3/` |
+| 加了 `/shell:` 后登录仍是普通桌面 | 服务端忽略客户端 Alternate Shell（组策略或 `fInheritInitialProgram` 限制） | 改用 `shell:startup` 小脚本自动启动，见「登录后自动启动 Agent」 |
 | `rdp2tcp copyThread failed 126` 且本地 `4433` 未监听 | 上游 `rdp2tcp_main.c` 在 `CHANNEL_EVENT_CONNECTED` 前就启动写线程，首帧 `HELLO` 写入无效句柄后线程退出 | 在 `rdp2tcp_main.c` 增加 `channelConnected` 事件同步后重编 |
 | `peer HELLO changed during handshake` | Windows 侧读到压缩帧或无 `CHANNEL_PDU_HEADER` 的 raw 帧报错后自动重连换了新 nonce，导致 Mac 侧 client 退出 | 去掉 `CHANNEL_OPTION_COMPRESS_RDP`、在 `windows_wts.py` 兼容 raw 读取模式，并允许握手完成前接受新 `HELLO` |
 | 添加 `/etc/hosts` 后浏览器仍解析到 `198.18.x.x` | 本机代理的 fake-ip 接管了 DNS | 关闭代理、将域名加入代理 bypass 列表，或改走 `socks5h://127.0.0.1:1080` |
