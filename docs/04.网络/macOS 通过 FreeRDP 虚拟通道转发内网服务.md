@@ -1,0 +1,301 @@
+---
+title: macOS 通过 FreeRDP 虚拟通道转发内网服务
+date: 2026-12-16 13:47:35
+categories:
+  - 网络
+tags:
+  - macos
+  - freerdp
+  - rdp2tcp
+  - 端口转发
+description: >-
+  记录在 macOS 上使用 FreeRDP（sdl-freerdp）的 rdp2tcp 静态虚拟通道搭配 RDPFlux，将仅内网 Windows
+  主机可访问的 HTTPS 服务（如 GitLab）转发到本地端口的完整搭建、补丁修复与排障过程。
+permalink: /pages/ed4248
+---
+
+# macOS 通过 FreeRDP 虚拟通道转发内网服务
+
+当办公机（macOS）只能通过 `3389`（RDP）连上一台内网 Windows 主机，其他端口（`22`、`445`、`5985`、`4433` 等）全被防火墙拦截，但又想在 macOS 本地浏览器和 `git` 中直接访问该内网里的 Web/GitLab 服务时，可以直接复用已建立的 RDP 连接，通过静态虚拟通道（Static Virtual Channel，`rdp2tcp`）把 TCP 流量转发出来。
+
+## 方案对比
+
+| 方案 | 前提条件 | 优点 | 局限 |
+| --- | --- | --- | --- |
+| **反向隧道（SSH `-R` / chisel）** | Windows 能主动连回 Mac | 配置简单、吞吐高 | 网络单向隔离时不可用；需在 Mac 开放监听端口 |
+| **Windows `netsh portproxy`** | 管理员权限 + 防火墙/网络放行新端口 | 无需额外工具 | 仅开放 `3389` 的环境无法连通 |
+| **RDP 虚拟通道（`rdp2tcp` + RDPFlux）** | 仅需 `3389` 可达 | 复用 RDP 加密通道、不开新端口、无需管理员权限 | 需在 macOS 补编 FreeRDP 插件并在 Windows 会话内运行 Agent |
+
+## FreeRDP 命令行速查（macOS）
+
+Homebrew 安装的 FreeRDP 3.x 同时提供 `xfreerdp` 和 `sdl-freerdp`：
+
+- `xfreerdp` 依赖 X11，macOS 无 X server 时会直接报 `failed to open display`。
+- **macOS 应使用 `sdl-freerdp`**（原生 Metal 渲染），参数风格与 `xfreerdp` 一致（`/key:value`、`+flag`/`-flag`）。
+
+```bash
+brew install freerdp
+
+sdl-freerdp /v:<rdp-host> /u:<user> \
+  /cert:ignore \
+  /dynamic-resolution \
+  /clipboard \
+  /drive:share,/path/to/local/dir
+```
+
+| 常用参数 | 作用 |
+| --- | --- |
+| `/v:host[:port]` | 目标地址，非标准端口可写 `/v:host:3390` |
+| `/u:user` `/d:DOMAIN` | 用户名与域名；省略 `/p:` 启动后交互输入密码，避免密码进入 shell 历史和 `ps` |
+| `/cert:ignore` 或 `/cert:tofu` | 跳过证书校验或首次信任（自签证书环境） |
+| `/dynamic-resolution` | 窗口缩放时自适应远端分辨率 |
+| `/clipboard` | 剪贴板共享 |
+| `/drive:name,/local/path` | 将本地目录映射为远端共享驱动器（`\\tsclient\name`） |
+| `/rdp2tcp:<cmd>` | 通过 `rdp2tcp` 静态虚拟通道拉起本地转发子进程 |
+
+## 隧道架构
+
+```mermaid
+flowchart LR
+  App[macOS 浏览器 / git] --> Local[127.0.0.1:4433 / SOCKS5 1080]
+  Local --> Client[rdpflux.client stdio]
+  Client --> Plugin[librdp2tcp-client.dylib]
+  Plugin <-->|RDP 3389 SVC: rdp2tcp| WTS[Windows WTS API]
+  WTS --> Agent[rdpflux.agent]
+  Agent --> Target[内网目标服务<br/>gitlab.internal.example:4433]
+```
+
+FreeRDP 3.x 在客户端侧用 `rdp2tcp` 静态虚拟通道桥接子进程的 `stdin`/`stdout`；Windows 侧用标准 `wtsapi32.dll` 的 `WTSVirtualChannelOpenEx("rdp2tcp", 0)` 读写同一通道，由 [RDPFlux](https://github.com/lighttransport/RDPFlux) 完成多路复用、端口转发和 SOCKS5 代理。
+
+## 搭建步骤
+
+以下示例将工作目录放在 `~/.rdp-tunnel`（不要长期放在 `/tmp`，重启会被清理），目标服务以 `gitlab.internal.example:4433` 与内网 Maven 仓库 `10.0.0.10:8081` 为例。
+
+### 1. 编译安装 `librdp2tcp-client.dylib`
+
+Homebrew 版的 FreeRDP（如 `3.34.2`）默认不编入 `rdp2tcp` 通道，直接传 `/rdp2tcp:` 会报：
+
+```text
+[WARN][com.freerdp.addin] - [freerdp_load_channel_addin_entry]: Failed to load channel rdp2tcp [(null)]
+```
+
+但 FreeRDP 会动态扫描 `$(brew --prefix freerdp)/lib/freerdp3/librdp2tcp-client.dylib` 并查找 `VirtualChannelEntryEx` 符号。直接下载对应版本的 `channels/rdp2tcp/client/rdp2tcp_main.c` 编译即可：
+
+```bash
+FREERDP_PREFIX="$(brew --prefix freerdp)"
+FREERDP_VER="$(sdl-freerdp /version | awk '{print $5}')"
+mkdir -p ~/.rdp-tunnel/rdp2tcp-plugin
+curl -fsSL "https://raw.githubusercontent.com/FreeRDP/FreeRDP/${FREERDP_VER}/channels/rdp2tcp/client/rdp2tcp_main.c" \
+  -o ~/.rdp-tunnel/rdp2tcp-plugin/rdp2tcp_main.c
+```
+
+上游 `rdp2tcp_main.c` 处于 unmaintained 状态，编译为动态插件前需做三处修改：
+
+1. **导出动态插件入口符号**：删掉文件末尾的 `#define VirtualChannelEntryEx rdp2tcp_VirtualChannelEntryEx`，使编译产物直接导出 `_VirtualChannelEntryEx`。
+2. **等待通道连接后再转发**：原 `copyThread` 在 `CHANNEL_EVENT_INITIALIZED` 就开始读子进程 `stdout` 并调 `pVirtualChannelWriteEx`，此时 `CHANNEL_EVENT_CONNECTED` 尚未触发、`openHandle` 为 `0`，子进程一发首包就会导致 `rdp2tcp copyThread failed` 并退出线程。需新增一个手动重置事件 `channelConnected`，在 `CHANNEL_EVENT_CONNECTED` 成功后 `SetEvent`，在 `CHANNEL_EVENT_DISCONNECTED` 时 `ResetEvent`，`copyThread` 每次读取和写入前先等待该事件。
+3. **去掉通道压缩标志**：将 `channelDef.options` 从 `CHANNEL_OPTION_INITIALIZED | CHANNEL_OPTION_ENCRYPT_RDP | CHANNEL_OPTION_COMPRESS_RDP` 改为 `CHANNEL_OPTION_INITIALIZED | CHANNEL_OPTION_ENCRYPT_RDP`，避免 Windows 侧收到带 `CHANNEL_PACKET_COMPRESSED` 标志的帧被拒绝。
+
+改完后编译并安装到 FreeRDP 插件目录：
+
+```bash
+clang -std=c23 -shared -fPIC \
+  -I"${FREERDP_PREFIX}/include/freerdp3" \
+  -I"${FREERDP_PREFIX}/include/winpr3" \
+  -L"${FREERDP_PREFIX}/lib" \
+  -lfreerdp3 -lwinpr3 \
+  -Wl,-rpath,"${FREERDP_PREFIX}/lib" \
+  -o ~/.rdp-tunnel/rdp2tcp-plugin/librdp2tcp-client.dylib \
+  ~/.rdp-tunnel/rdp2tcp-plugin/rdp2tcp_dyn.c
+
+cp ~/.rdp-tunnel/rdp2tcp-plugin/librdp2tcp-client.dylib "${FREERDP_PREFIX}/lib/freerdp3/"
+nm -gU "${FREERDP_PREFIX}/lib/freerdp3/librdp2tcp-client.dylib"
+# 预期输出包含：T _VirtualChannelEntryEx
+```
+
+### 2. 准备 RDPFlux 与 Windows 免安装 Python
+
+RDPFlux 仅使用 Python 标准库（在不使用桌面控制和 mstsc 插件的前提下），在 Mac 上准备好目录，连同 Windows 嵌入式 Python 一起通过 `/drive` 映射给远端，远端 Windows 无需预先安装 Python：
+
+```bash
+mkdir -p ~/.rdp-tunnel
+git clone --depth 1 https://github.com/lighttransport/RDPFlux.git ~/.rdp-tunnel/RDPFlux
+
+# 下载 Windows x64 免安装嵌入式 Python 3.12
+mkdir -p ~/.rdp-tunnel/win-python
+curl -fsSL https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip \
+  -o ~/.rdp-tunnel/python-embed.zip
+unzip -q -o ~/.rdp-tunnel/python-embed.zip -d ~/.rdp-tunnel/win-python
+rm -f ~/.rdp-tunnel/python-embed.zip
+```
+
+编辑 `~/.rdp-tunnel/win-python/python312._pth`，加入 `..\RDPFlux` 让嵌入式 Python 能直接 `import rdpflux`：
+
+```text
+python312.zip
+.
+..\RDPFlux
+```
+
+搭配 FreeRDP 静态虚拟通道使用时，对 `RDPFlux` 源码建议做四处适配：
+
+- **无限等待远端 Agent 握手**（`rdpflux/mux.py`、`rdpflux/forwarding.py`）：默认 `wait_ready(timeout=15.0)` 会导致 RDP 刚连上还没来得及在桌面里双击脚本，客户端就超时退出。将 `ClientForwarder.start()` 改为 `await self.peer.wait_ready(timeout=None)`。
+- **握手完成前允许对端重启**（`rdpflux/mux.py`）：`_dispatch` 收到 `HELLO` 时，若 `not self._ready.is_set()` 且对端 nonce 变化，记录日志并重发 `HELLO` 而不是直接抛 `ProtocolError("peer HELLO changed during handshake")`。
+- **静态虚拟通道自动识别 raw / PDU 读取格式**（`rdpflux/windows_wts.py`）：在 Windows 实测中，`WTSVirtualFileHandle` 读 `rdp2tcp` 静态虚拟通道返回的字节直接以 `R2TP` 帧头开头（`52 32 54 50 ...`），不带 8 字节 `CHANNEL_PDU_HEADER`。在 `WTSChannelTransport._accept()` 对 `dynamic=False` 的通道做首包探测：若 `data.startswith(b"R2TP")` 则切为 raw 模式直接返回，否则按 `ChunkReassembler` 重组。
+- **（可选）Agent 日志落盘**（`rdpflux/agent.py`）：增加 `--log-file` 参数将日志同步写到映射盘（如 `\\tsclient\tunnel\agent.log`），方便在 macOS 直接排查 Windows 端状态。
+
+### 3. 编写配置文件与两端启动脚本
+
+把转发规则和运行时控制 API 集中放在 `~/.rdp-tunnel/client.json`（权限建议设为 `600`），后续加新端口不用改启动命令：
+
+```json
+{
+  "local_forwards": [
+    {
+      "name": "gitlab",
+      "listen": "127.0.0.1:4433",
+      "target": "gitlab.internal.example:4433"
+    },
+    {
+      "name": "nexus-maven",
+      "listen": "127.0.0.1:8081",
+      "target": "10.0.0.10:8081"
+    }
+  ],
+  "socks": [
+    {
+      "listen": "127.0.0.1:1080"
+    }
+  ],
+  "control": {
+    "listen": "127.0.0.1:18080",
+    "token": "<替换为至少16位的随机字符串>",
+    "forwards": true,
+    "max_forwards": 32
+  }
+}
+```
+
+> `control.forwards` 允许不断开 RDP 动态增删本地转发；只开 `forwards`（不开启 `exec` 和 `file_transfer`）可避免暴露远端执行能力。
+
+**macOS 侧** `~/.rdp-tunnel/run-client.sh`（记得 `chmod +x`）：
+
+```sh
+#!/bin/sh
+DIR=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$DIR/RDPFlux"
+exec /opt/homebrew/bin/python3 -m rdpflux.client run \
+  --transport freerdp \
+  --config "$DIR/client.json" \
+  --log-file "$DIR/client.log"
+```
+
+> FreeRDP 会把子进程的 `stdout` 用作虚拟通道数据流，所有日志必须输出到 `stderr` 或 `--log-file`，不能往 `stdout` 打印任何内容。
+
+**macOS 侧热管理脚本** `~/.rdp-tunnel/ctl.sh`（记得 `chmod +x`）：
+
+```sh
+#!/bin/sh
+DIR=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$DIR/RDPFlux"
+RDPFLUX_TOKEN=$(/opt/homebrew/bin/python3 -c "import json, sys; print(json.load(open(sys.argv[1]))['control']['token'])" "$DIR/client.json")
+export RDPFLUX_TOKEN
+exec /opt/homebrew/bin/python3 -m rdpflux.control.ctl --url http://127.0.0.1:18080 "$@"
+```
+
+**Windows 侧** `~/.rdp-tunnel/start-agent.bat`：
+
+```bat
+@echo off
+echo Starting RDPFlux agent over RDP virtual channel (rdp2tcp)...
+"%~dp0win-python\python.exe" -m rdpflux.agent --transport svc --log-file "%~dp0agent.log" --allow-target 10.0.0.0/8:* --allow-target 172.16.0.0/12:* --allow-target 192.168.0.0/16:* --allow-target 0.0.0.0/0:4433
+pause
+```
+
+> `rdpflux.agent` 默认只允许访问 `127.0.0.0/8` 和 `::1/128`，转发到内网其他地址必须通过 `--allow-target` 显式放行。建议按需收紧到目标网段和端口。
+
+## 启动与验证
+
+### 1. macOS 建立 RDP 会话
+
+```bash
+sdl-freerdp /v:<rdp-host> /u:<user> \
+  /cert:ignore \
+  /dynamic-resolution \
+  /clipboard \
+  /drive:tunnel,"$HOME/.rdp-tunnel" \
+  /rdp2tcp:"$HOME/.rdp-tunnel/run-client.sh"
+```
+
+### 2. Windows 桌面内启动 Agent
+
+进入远端桌面后，打开「此电脑 → `tunnel`」（路径 `\\tsclient\tunnel`），双击 `start-agent.bat` 并保持命令行窗口开启。
+
+连接成功时，两端日志会分别出现：
+
+- **Windows（`agent.log`）**：
+  ```text
+  INFO RDP channel rdp2tcp: overlapped file I/O
+  INFO attached to RDP channel rdp2tcp
+  INFO RDP channel rdp2tcp: read mode=raw (head=52 32 54 50 01 02 00 00 00 00 00 00)
+  INFO tunnel ready on rdp2tcp; waiting for streams
+  ```
+- **macOS（`client.log`）**：
+  ```text
+  INFO rdpflux.forwarding local forward 127.0.0.1:4433 -> gitlab.internal.example:4433
+  INFO rdpflux.forwarding SOCKS5 listening on 127.0.0.1:1080
+  ```
+
+### 3. macOS 本地访问
+
+HTTPS 证书绑定原域名，把域名指向 `127.0.0.1` 即可保持原有端口与 SNI 访问：
+
+```bash
+echo "127.0.0.1 gitlab.internal.example" | sudo tee -a /etc/hosts
+```
+
+确认端口已监听并测试连通性：
+
+```bash
+lsof -nP -iTCP:4433,1080 -sTCP:LISTEN
+curl -Ik https://gitlab.internal.example:4433/
+```
+
+如果本机代理（如 Clash fake-ip）抢占了域名解析，可以把该域名加入代理直连/绕过列表，或者让 `git` 直接走同通道提供的 SOCKS5 代理（域名由远端解析，不依赖本地 `/etc/hosts`）：
+
+```bash
+git -c http.proxy=socks5h://127.0.0.1:1080 clone https://gitlab.internal.example:4433/<group>/<repo>.git
+```
+
+对于纯 IP 的内网 HTTP 服务（如 Maven 私服 `http://10.0.0.10:8081/repository/maven-public/`），无法通过 `/etc/hosts` 映射：
+
+- 配置了 `local_forwards` 后，直接在本地工具/浏览器改用 `http://127.0.0.1:8081/repository/maven-public/`；
+- 或让 Maven 直接走 SOCKS5：`MAVEN_OPTS="-DsocksProxyHost=127.0.0.1 -DsocksProxyPort=1080"`；
+- 若调用方写死了原 IP 且无法改配置，可临时给回环网卡加别名：`sudo ifconfig lo0 alias 10.0.0.10`。
+
+### 4. 日常增删端口映射
+
+- **持久生效**：修改 `~/.rdp-tunnel/client.json` 的 `local_forwards`，下次重连 RDP 时生效。
+- **不重连热更新**：直接用 `ctl.sh` 动态添加、查看或移除（无需重启 RDP 会话）：
+
+```bash
+~/.rdp-tunnel/ctl.sh forward list
+~/.rdp-tunnel/ctl.sh forward add 127.0.0.1:9000=10.0.0.11:9000 --name myservice
+~/.rdp-tunnel/ctl.sh forward remove f1
+```
+
+## 排障记录
+
+| 现象 | 根因 | 处理方式 |
+| --- | --- | --- |
+| `xfreerdp` 报 `failed to open display` | `xfreerdp` 为 X11 客户端，macOS 无 X server | 改用 `sdl-freerdp` |
+| `Failed to load channel rdp2tcp` | Homebrew 版 FreeRDP 默认未编入 `rdp2tcp` 插件 | 按上文从同版本源码编译 `librdp2tcp-client.dylib` 放入 `lib/freerdp3/` |
+| `rdp2tcp copyThread failed 126` 且本地 `4433` 未监听 | 上游 `rdp2tcp_main.c` 在 `CHANNEL_EVENT_CONNECTED` 前就启动写线程，首帧 `HELLO` 写入无效句柄后线程退出 | 在 `rdp2tcp_main.c` 增加 `channelConnected` 事件同步后重编 |
+| `peer HELLO changed during handshake` | Windows 侧读到压缩帧或无 `CHANNEL_PDU_HEADER` 的 raw 帧报错后自动重连换了新 nonce，导致 Mac 侧 client 退出 | 去掉 `CHANNEL_OPTION_COMPRESS_RDP`、在 `windows_wts.py` 兼容 raw 读取模式，并允许握手完成前接受新 `HELLO` |
+| 添加 `/etc/hosts` 后浏览器仍解析到 `198.18.x.x` | 本机代理的 fake-ip 接管了 DNS | 关闭代理、将域名加入代理 bypass 列表，或改走 `socks5h://127.0.0.1:1080` |
+| `curl --socks5-hostname` 访问内网 IP 超时 | 环境变量 `no_proxy` 包含 `10.0.0.0/8` 等内网段，`curl` 绕过 SOCKS5 直连 | 加上 `--noproxy ""`（如 `curl --noproxy "" --socks5-hostname 127.0.0.1:1080 ...`） |
+
+## 维护与安全注意
+
+- **FreeRDP 升级**：执行 `brew upgrade freerdp` 后会切换 Cellar 版本目录，需要重新编译并拷入 `librdp2tcp-client.dylib`。
+- **凭据安全**：不要在命令行里明文使用 `/p:`，也不要将真实密码写入脚本或提交到仓库。
+- **合规确认**：将内网受限服务映射到办公机访问前，确认符合所在团队和公司的网络安全策略。
