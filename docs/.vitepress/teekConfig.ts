@@ -49,6 +49,17 @@ export const teekConfig = defineTeekConfig({
     copiedDone: (TkMessage) => TkMessage.success("复制成功！"),
   },
   articleShare: { enabled: true },
+  // 评论配置，giscus 官网：https://giscus.app/zh-CN
+  comment: {
+    provider: "giscus",
+    options: {
+      repo: "laplacesc/notes",
+      repoId: "R_kgDOSun23Q",
+      category: "Announcements",
+      categoryId: "DIC_kwDOSun23c4DNmcM",
+      mapping: "pathname",
+    },
+  },
   vitePlugins: {
     autoFrontmatter: true,
     autoFrontmatterOption: {
