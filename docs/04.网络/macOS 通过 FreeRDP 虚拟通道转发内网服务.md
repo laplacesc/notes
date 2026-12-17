@@ -313,6 +313,84 @@ git -c http.proxy=socks5h://127.0.0.1:1080 clone https://gitlab.internal.example
 ~/.rdp-tunnel/ctl.sh forward remove f1
 ```
 
+### 5. 同时连接多台 Windows 主机（多隧道并存）
+
+多台跳板/运维机可以共用 `~/.rdp-tunnel` 里的 `RDPFlux/`、`win-python/` 和同一个 `/drive:tunnel` 共享盘，只需为新主机单独建一套配置文件、启动脚本和日志，各自跑一个独立的 `sdl-freerdp` 进程即可，互不干扰。
+
+要点：
+
+- **本地端口隔离**：不同 `client-*.json` 的 `local_forwards`、`socks`（如 `1081`）和 `control` 端口不能冲突；不需要热管理时可直接省略 `control`。
+- **避开系统端口与特权端口**：普通用户无法绑定 `< 1024` 端口（如 `80` 会报 `Permission denied`）；macOS 上 `7000` 端口默认被 AirPlay Receiver 占用，转发时改用空闲高位端口（如 `8088`、`17000`）。
+- **域名按 Host 路由的非 80 端口访问**：将域名在 `/etc/hosts` 指向 `127.0.0.1` 后，直接用 `http://kibana.internal.example:8088/` 访问即可，不必强绑本机 `80` 端口。
+- **Agent 白名单同步放行**：`rdpflux.agent` 对域名目标会先在 Windows 侧解析 DNS 再校验 `--allow-target` IP 白名单；新增转发规则时需同时更新 `start-agent-*.bat` 并重启对应会话的两端进程。
+
+以新增第二台 Windows 主机（`<rdp-host-2>`），同时转发 SSH（`10.0.0.20:22`）、内网 Web（`172.16.0.20:7000`）和内网 Kibana（`kibana.internal.example:80`）为例：
+
+**`~/.rdp-tunnel/client-ops.json`**：
+
+```json
+{
+  "local_forwards": [
+    {
+      "name": "jump-ssh",
+      "listen": "127.0.0.1:2222",
+      "target": "10.0.0.20:22"
+    },
+    {
+      "name": "internal-web",
+      "listen": "127.0.0.1:17000",
+      "target": "172.16.0.20:7000"
+    },
+    {
+      "name": "kibana",
+      "listen": "127.0.0.1:8088",
+      "target": "kibana.internal.example:80"
+    }
+  ],
+  "socks": [
+    {
+      "listen": "127.0.0.1:1081"
+    }
+  ]
+}
+```
+
+**`~/.rdp-tunnel/run-client-ops.sh`**（`chmod +x`）：
+
+```sh
+#!/bin/sh
+DIR=$(cd "$(dirname "$0")" && pwd)
+export PYTHONPATH="$DIR/RDPFlux"
+exec /opt/homebrew/bin/python3 -m rdpflux.client run \
+  --transport freerdp \
+  --config "$DIR/client-ops.json" \
+  --log-file "$DIR/client-ops.log"
+```
+
+**`~/.rdp-tunnel/start-agent-ops.bat`**：
+
+```bat
+@echo off
+echo Starting RDPFlux agent (ops) over RDP virtual channel (rdp2tcp)...
+"%~dp0win-python\python.exe" -m rdpflux.agent --transport svc --log-file "%~dp0agent-ops.log" --allow-target 10.0.0.20:22 --allow-target 172.16.0.20:7000 --allow-target 10.0.0.0/8:80 --allow-target 172.16.0.0/12:80 --allow-target 192.168.0.0/16:80
+pause
+```
+
+启动与访问：
+
+```bash
+sdl-freerdp /v:<rdp-host-2> /u:<user> \
+  /cert:ignore /dynamic-resolution /clipboard \
+  /drive:tunnel,"$HOME/.rdp-tunnel" \
+  /rdp2tcp:"$HOME/.rdp-tunnel/run-client-ops.sh"
+```
+
+在远端 `\\tsclient\tunnel` 双击 `start-agent-ops.bat` 后即可在 macOS 使用：
+
+- SSH：`ssh -p 2222 <user>@127.0.0.1`（多条隧道复用 `127.0.0.1` 易触发 host key 冲突，建议在 `~/.ssh/config` 配 `HostKeyAlias`）
+- Web：`http://127.0.0.1:17000/`
+- Kibana（`/etc/hosts` 已将域名指到 `127.0.0.1`）：`http://kibana.internal.example:8088/`
+
 ## 排障记录
 
 | 现象 | 根因 | 处理方式 |
@@ -324,6 +402,9 @@ git -c http.proxy=socks5h://127.0.0.1:1080 clone https://gitlab.internal.example
 | `peer HELLO changed during handshake` | Windows 侧读到压缩帧或无 `CHANNEL_PDU_HEADER` 的 raw 帧报错后自动重连换了新 nonce，导致 Mac 侧 client 退出 | 去掉 `CHANNEL_OPTION_COMPRESS_RDP`、在 `windows_wts.py` 兼容 raw 读取模式，并允许握手完成前接受新 `HELLO` |
 | 添加 `/etc/hosts` 后浏览器仍解析到 `198.18.x.x` | 本机代理的 fake-ip 接管了 DNS | 关闭代理、将域名加入代理 bypass 列表，或改走 `socks5h://127.0.0.1:1080` |
 | `curl --socks5-hostname` 访问内网 IP 超时 | 环境变量 `no_proxy` 包含 `10.0.0.0/8` 等内网段，`curl` 绕过 SOCKS5 直连 | 加上 `--noproxy ""`（如 `curl --noproxy "" --socks5-hostname 127.0.0.1:1080 ...`） |
+| 监听 `80` 报 `Permission denied` 或浏览器访问 `http://<domain>/` 报 `ERR_CONNECTION_REFUSED` | macOS 普通用户无权绑定 `< 1024` 特权端口，实际转发监听在高位端口（如 `8088`） | 保持 `/etc/hosts` 指向 `127.0.0.1`，访问时带高位端口（`http://<domain>:8088/`）或改走 SOCKS5 |
+| 监听 `7000` 端口冲突或请求未进隧道 | macOS 系统服务 AirPlay Receiver 默认占用 `7000`（可用 `lsof -nP -iTCP:7000 -sTCP:LISTEN` 确认） | 本地监听改用高位空闲端口（如 `17000`） |
+| 新增转发后连接失败，agent 日志报 `destination ... is not allowed` | `rdpflux.agent` 默认仅允许回环，需通过 `--allow-target` 显式放行 | 在对应 `start-agent-*.bat` 补充 `--allow-target` 并重启 agent |
 
 ## 维护与安全注意
 
