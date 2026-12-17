@@ -58,6 +58,16 @@ export const teekConfig = defineTeekConfig({
       category: "Announcements",
       categoryId: "DIC_kwDOSun23c4DNmcM",
       mapping: "pathname",
+      // 无边框主题 + 站点字体（霞鹜文楷），随站点明暗切换。
+      // 函数会被 VitePress 序列化到客户端，只能用内联字面量，不能引用外部变量
+      theme: (isDark: boolean) =>
+        "data:text/css," +
+        encodeURIComponent(
+          `@import url("https://giscus.app/themes/${isDark ? "noborder_dark" : "noborder_light"}.css");` +
+            '@import url("https://cdn.jsdelivr.net/npm/lxgw-wenkai-webfont@1.7.0/style.css");' +
+            'main{font-family:"LXGW WenKai",sans-serif}' +
+            'main code,main pre{font-family:"LXGW WenKai Mono",monospace}'
+        ),
     },
   },
   vitePlugins: {

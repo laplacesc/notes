@@ -1,12 +1,27 @@
 <script setup lang="ts" name="TeekLayoutProvider">
 import { onMounted, nextTick, watch } from "vue";
-import { useRouter, getScrollOffset, withBase } from "vitepress";
+import { useRouter, useData, getScrollOffset, withBase } from "vitepress";
 import Teek from "vitepress-theme-teek";
 import CalendarCard from "./CalendarCard.vue";
 import ContributeChart from "./ContributeChart.vue";
 import NotFound from "./404.vue";
 
 const router = useRouter();
+const { isDark, theme } = useData();
+
+// Teek 只在路由切换时重载 giscus，切换明暗模式需手动通知 iframe
+watch(isDark, (dark) => {
+  document
+    .querySelector<HTMLIFrameElement>("iframe.giscus-frame")
+    ?.contentWindow?.postMessage(
+      {
+        giscus: {
+          setConfig: { theme: theme.value.comment.options.theme(dark) },
+        },
+      },
+      "https://giscus.app"
+    );
+});
 
 /**
  * Scroll to the element matching the current URL hash, after DOM settles.
