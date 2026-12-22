@@ -24,7 +24,28 @@ tags:
 
 ## 整体链路
 
-![rdp-tunnel 与 FlClash 分流链路](/diagrams/rdp-tunnel-flclash.svg)
+```mermaid
+flowchart TB
+  accTitle: rdp-tunnel 与 FlClash 分流链路
+  A["浏览器 / git<br/>ssh / JDBC"]
+  F{"FlClash TUN<br/>规则匹配"}
+  O["订阅节点<br/>或 DIRECT"]
+  S["rdp-tunnel SOCKS5<br/>127.0.0.1:1080"]
+  R["RdpTunnelApp"]
+  V["公司 VPN<br/>utun 网卡"]
+  P["其他公司内网"]
+  W["Windows 主机<br/>win-agent.exe"]
+  I["隔离内网服务<br/>GitLab / Jenkins<br/>Kibana"]
+  A --> F
+  F -->|"外网"| O
+  F -->|"隧道目标<br/>域名原样"| S
+  F -->|"其他公司内网"| V
+  S --> R
+  R -->|"自己的 RDP 连接<br/>规则强制走 VPN"| V
+  V --> P
+  V -->|"RDP 3389"| W
+  W --> I
+```
 
 - 命中隧道规则的连接，FlClash 会把**域名原样**交给 rdp-tunnel 的 SOCKS5，由 Windows 端解析。只有那一侧 DNS 才认识的域名也能访问。
 - RdpTunnelApp 自己的 RDP 连接必须照旧走 VPN，否则会被送进它自己的 SOCKS5，形成回环。

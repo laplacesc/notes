@@ -498,7 +498,21 @@ ERR Unable to establish connection with Cloudflare edge error="TLS handshake wit
 
 而当时重新执行 `nslookup region1.v2.argotunnel.com 127.0.0.1`，返回的已经是另一个 fake-ip（`2001:2::7`）。
 
-![OpenClash 重启后 fake-ip 映射丢失导致 cloudflared 重试循环](/diagrams/openclash-fakeip-loop.svg)
+```mermaid
+flowchart TB
+  accTitle: OpenClash 重启后 fake-ip 映射丢失导致 cloudflared 重试循环
+  A["cloudflared 启动<br/>解析到 198.18.0.6"]
+  B["04:00 订阅更新<br/>OpenClash 重启"]
+  C["fake-ip 映射表清空<br/>store_fakeip=0"]
+  D["cloudflared 重试<br/>仍用旧地址<br/>198.18.0.6:7844"]
+  E{"Clash 能把 IP<br/>还原成域名？"}
+  F["隧道注册<br/>ready=200"]
+  G["连接失败<br/>i/o timeout<br/>TLS EOF"]
+  A --> B --> C --> D --> E
+  E -->|"能"| F
+  E -->|"不能：映射已丢"| G
+  G -.->|"循环数小时<br/>不会自愈"| D
+```
 
 另外，隧道流量此前命中了订阅里的规则 `RULE-SET,cloudflare,☁️ 云服务`，Clash 日志为 `region1.v2.argotunnel.com:7844 match RuleSet(cloudflare) using ☁️ 云服务[jxwu]`。也就是说，隧道一直在经代理节点绕路，没有直连 Cloudflare。
 

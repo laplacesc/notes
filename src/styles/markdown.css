@@ -275,7 +275,3 @@ html.dark .heti :where(u) {
   quotes: "「" "」" "『" "』";
 }
 
-/* Excalidraw 透明背景图表：暗色模式反色 */
-html.dark img[src*='/diagrams/'] {
-  filter: invert(93%) hue-rotate(180deg);
-}

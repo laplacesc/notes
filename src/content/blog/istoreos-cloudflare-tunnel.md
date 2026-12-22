@@ -165,7 +165,22 @@ nslookup region1.v2.argotunnel.com
 
 而通过 DoH 查到的真实地址是 `198.41.192.x`、`2606:4700:a0::x`。设备 DNS 经 dnsmasq 转发到 `127.0.0.1#7874`（Clash DNS），容器使用 host 网络，所以 cloudflared 拿到的也是 fake-ip。整条链路是：
 
-![cloudflared 经 Clash 透明代理连接 Cloudflare edge 的链路](/diagrams/cloudflared-quic.svg)
+```mermaid
+flowchart TB
+  accTitle: cloudflared 经 Clash 透明代理连接 Cloudflare edge 的链路
+  A["cloudflared<br/>host 网络"]
+  B["dnsmasq<br/>转发到 Clash DNS<br/>返回 fake-ip"]
+  C["Clash 透明代理<br/>命中 cloudflare<br/>规则集"]
+  D["VLESS 节点"]
+  E["Cloudflare edge"]
+  F["QUIC 静默失效<br/>只重试 QUIC<br/>不回退 http2"]
+  G["容器不退出<br/>restart 不触发"]
+  A -->|"① 解析 edge 域名"| B
+  A -->|"② QUIC UDP 7844<br/>目标 198.18.0.27"| C
+  C --> D --> E
+  C -.->|"故障时"| F
+  F -.-> G
+```
 
 上图记录的是修复前的链路。11 月 28 日修复前，Clash 日志显示 `region1.v2.argotunnel.com:7844` 命中 `RuleSet(cloudflare)`，经代理节点转发。修复后，隧道域名解析为真实 IP，Clash 按 `DIRECT` 转发，不再经过 VLESS 节点。详见 [iStoreOS 安装 OpenClash 与 Docker 代理配置](/blog/istoreos-openclash-docker) 第八节。
 

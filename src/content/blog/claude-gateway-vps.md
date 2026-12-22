@@ -20,7 +20,25 @@ tags:
 
 ## 一、架构
 
-![Claude Code 经 Cloudflare Tunnel 进入 magpie 和 CLIProxyAPI，再由 ShellCrash 透明代理出站](/diagrams/claude-gateway.svg)
+```mermaid
+flowchart TB
+  accTitle: Claude Code 经 Cloudflare Tunnel 进入 magpie 和 CLIProxyAPI，再由 ShellCrash 透明代理出站
+  A["Claude Code"]
+  B["Cloudflare"]
+  C["VPS：cloudflared<br/>host 网络"]
+  D["VPS 容器：magpie<br/>网关、管理页"]
+  E["VPS 容器：<br/>CLIProxyAPI<br/>Claude OAuth"]
+  F["VPS：ShellCrash<br/>Mihomo 内核"]
+  G["代理节点"]
+  H["api.anthropic.com"]
+  A -->|"HTTPS 443"| B
+  B <-->|"隧道 TCP 7844<br/>cloudflared 主动直连"| C
+  C -->|":3430"| D
+  D -->|"Docker 网络 :8317"| E
+  E -->|"透明代理 :7892"| F
+  F -->|"GEOSITE,anthropic,AI"| G
+  G --> H
+```
 
 | 组件 | 作用 | 监听地址 |
 | --- | --- | --- |

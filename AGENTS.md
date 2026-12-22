@@ -24,7 +24,6 @@
 |`src/plugins/`|remark / rehype 插件|
 |`src/styles/`|全局样式，由 `Layout.astro` 导入|
 |`public/logo.svg`、`public/logo.png`|站点 logo 与 favicon，来自 <https://laplace.live>|
-|`public/diagrams/`|Excalidraw 导出的 SVG 图|
 |`public/fonts/`|STIX、初夏明朝（按 unicode-range 切片）、Snell Roundhand|
 |`public/_redirects`|Cloudflare Pages 重定向，承接旧主题的页面地址|
 |`public/downloads/lucky/scripts/`|`lucky-xiaomi-router.md` 引用的配套脚本，改动时要和文章保持同步|
@@ -66,15 +65,13 @@ pnpm preview
 - 敏感信息一律用占位符：`<服务器IP>`、`<UUID>`、`<user>`，域名用 `example.com`、`node.example.com`、`corp.example.com`。
 - 站内链接写成 `[文字](/blog/<slug>)`，**不要带结尾斜杠**（配置为 `trailingSlash: 'never'` 加 `build.format: 'file'`）。
 
-### 图表：只用 Excalidraw
+### 图表：只用 Mermaid
 
-站点支持 ` ```mermaid ` 代码块，但本仓库的文章仍按下面的约定画图。
-
-- 架构图、流程图、链路图一律用 Excalidraw 画，**不用 ASCII 图或 Mermaid**。导出为透明背景、内嵌 scene 的 SVG，放到 `public/diagrams/<name>.svg`，在文中写成 `![中文说明](/diagrams/<name>.svg)`。
-- 暗色模式由 `src/styles/markdown.css` 中的 `html.dark img[src*='/diagrams/'] { filter: invert(93%) hue-rotate(180deg) }` 统一反色，所以导出时不要带背景色。
-- **画图必须先加载并遵循 `excalidraw-diagram` skill**：按它的设计流程（深度评估 → 概念映射到视觉模式 → 分段生成 → 渲染、查看、修复循环）执行，配色只用 skill 中的 `references/color-palette.md`，不要自己定颜色。
-- skill 中的关键要求：`roughness: 0`、`fontFamily: 3`（等宽）、`opacity: 100`；技术图要带上文中真实的配置、日志或规则作为证据块（深色 `#1e293b` 背景），并标出判断节点和失败路径；不同概念用不同的视觉模式，不要画成等大方框网格。
-- 导出：skill 默认输出 `.excalidraw` 文件和 PNG，本仓库要的是 SVG。在浏览器里加载 `@excalidraw/excalidraw` 的 `convertToExcalidrawElements` 和 `exportToSvg`，参数为 `exportBackground: false, exportEmbedScene: true`，导出后截图确认没有重叠或溢出，暗色模式要套上 invert 滤镜再看一遍。SVG 里内嵌了 scene，拖回 excalidraw.com 就能继续编辑，不需要另存 `.excalidraw` 文件。
+- 架构图、流程图、链路图一律写成正文里的 ` ```mermaid ` 代码块，不用 ASCII 图或图片。目录树仍用普通代码块。
+- 由 `src/components/MediaEmbed.astro` 在浏览器里渲染，明暗主题自动切换，不要在图里写死颜色。
+- 正文栏宽约 650px，优先用 `flowchart TB`；节点文字用 `<br/>` 手动换行，避免自动折行。
+- 流程图第一行写 `accTitle: 中文说明`，作用等同图片的 alt；RSS 和 Atom 里图会换成带这个标题的原文链接。
+- 图里只放链路、判断节点和失败路径，长配置、日志和命令放正文。
 
 ### 修改主题
 
@@ -101,4 +98,4 @@ pnpm preview
 - **没有测试框架**，也没有 lint 或 formatter 配置。
 - 唯一的质量门是 `pnpm check`。它同时校验 TS 类型和文章 frontmatter，`pnpm build` 会先跑它。
 - 改完文章或样式后：`pnpm build` 要 0 errors，再用 `pnpm dev` 或 `pnpm preview` 在浏览器里查看页面，亮色和暗色都要看，图表尤其要看。
-- 新增或修改图表后要实际渲染截图检查；检查暗色模式时，套用上面的 invert 滤镜再看一遍。
+- 新增或修改图表后要实际渲染截图检查，亮色和暗色都要看。

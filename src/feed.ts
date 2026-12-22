@@ -8,7 +8,7 @@ import { remarkDirectives } from '@/plugins/remark-directives.mjs'
 import { getDescription, getPosts } from '@/utils'
 
 export async function createFeed(format: 'rss' | 'atom'): Promise<Feed> {
-  // 阅读器不执行脚本，嵌入内容换成普通链接，公式以 LaTeX 源码显示
+  // 阅读器不执行脚本，嵌入内容和 Mermaid 图换成普通链接，公式以 LaTeX 源码显示
   const markdown = await createMarkdownProcessor({
     syntaxHighlight: false,
     remarkPlugins: [remarkDirective, remarkMath, [remarkDirectives, { embeds: false }], remarkAdmonition],
@@ -35,6 +35,8 @@ export async function createFeed(format: 'rss' | 'atom'): Promise<Feed> {
       description: getDescription(post, 70),
       // 阅读器里没有站点上下文，站内链接和图片改成绝对地址
       content: (await markdown.render(post.body ?? '')).code
+        .replace(/<pre[^>]*><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g, (_, code: string) =>
+          `<p><a href="${link}">查看原文图表：${code.match(/accTitle: (.+)/)?.[1] ?? title}</a></p>`)
         .replace(/(<(?:a|img) [^>]*?(?:href|src)=")\/(?!\/)/g, `$1${site.url}/`),
       author: [author],
       category: tags.map(tag => ({ name: tag, term: tag })),

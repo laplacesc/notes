@@ -16,7 +16,21 @@ pin: true
 
 ## 架构
 
-![VLESS + Reality 架构：Xray 转发 Reality 流量，其余流量回落到本机 Nginx](/diagrams/vless-reality.svg)
+```mermaid
+flowchart TB
+  accTitle: VLESS + Reality 架构：Xray 转发 Reality 流量，其余流量回落到本机 Nginx
+  A["Clash 客户端<br/>公钥 + Short ID"]
+  B["探测者<br/>普通浏览器"]
+  X["VPS：Xray :443<br/>用私钥校验"]
+  R{"Reality<br/>认证通过？"}
+  N["VPS 本机 Nginx<br/>127.0.0.1:8443<br/>返回有效证书<br/>和真实网页"]
+  T["目标网站"]
+  A --> X
+  B --> X
+  X --> R
+  R -->|"否：转发到 Target"| N
+  R -->|"是：VLESS 代理出站"| T
+```
 
 Reality 让握手看起来像访问一个真实站点。这里把 Target 指向本机 Nginx，并用自己域名的有效证书，探测者看到的是一个正常网页，而不是借用的第三方站点。
 

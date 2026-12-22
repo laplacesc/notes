@@ -49,7 +49,23 @@ sdl-freerdp /v:<rdp-host> /u:<user> \
 
 ## 隧道架构
 
-![FreeRDP 虚拟通道隧道架构](/diagrams/freerdp-rdpflux.svg)
+```mermaid
+flowchart TB
+  accTitle: FreeRDP 虚拟通道隧道架构
+  A["macOS：浏览器<br/>git / Maven"]
+  B["macOS：<br/>rdpflux.client<br/>转发 :4433<br/>SOCKS5 :1080"]
+  C["macOS：<br/>sdl-freerdp<br/>rdp2tcp 插件"]
+  D["Windows：<br/>wtsapi32.dll<br/>rdp2tcp 通道"]
+  E["Windows：<br/>rdpflux.agent<br/>解析域名<br/>校验白名单"]
+  F["内网服务<br/>GitLab :4433"]
+  A --> B
+  B <-->|"stdin / stdout"| C
+  D <--> E
+  C <-->|"RDP 3389<br/>静态虚拟通道 rdp2tcp"| D
+  E --> F
+```
+
+防火墙只放行 RDP `3389`，`22`、`445`、`5985`、`4433` 都被拦截。域名先在 Windows 侧解析，再按 `--allow-target` 白名单校验 IP。
 
 FreeRDP 3.x 在客户端用 `rdp2tcp` 静态虚拟通道桥接子进程的 `stdin`/`stdout`；Windows 侧通过标准 `wtsapi32.dll` 的 `WTSVirtualChannelOpenEx("rdp2tcp", 0)` 读写同一通道。多路复用、端口转发和 SOCKS5 代理由 [RDPFlux](https://github.com/lighttransport/RDPFlux) 负责。
 
