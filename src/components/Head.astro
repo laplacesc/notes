@@ -1,0 +1,60 @@
+---
+import { ClientRouter } from 'astro:transitions'
+import { color, site } from '@/config'
+import { getPagePath } from '@/utils'
+
+interface Props {
+  title?: string
+  description?: string
+  isPost: boolean
+}
+
+const { title, description = site.description, isPost } = Astro.props
+const pageTitle = title ? `${title} | ${site.title}` : `${site.title} - ${site.subtitle}`
+const canonicalURL = new URL(getPagePath(Astro.url), site.url)
+---
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>{pageTitle}</title>
+  <meta name="description" content={description} />
+  <meta name="author" content={site.author} />
+  <meta name="generator" content={Astro.generator} />
+  <meta name="theme-color" content={color.light.background} />
+
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="canonical" href={canonicalURL} />
+  <link rel="sitemap" href="/sitemap-index.xml" />
+  <link rel="alternate" href="/rss.xml" type="application/rss+xml" title={site.title} />
+
+  <link rel="preload" href="/fonts/EarlySummer-VF-Split/EarlySummer-VF-Subset.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/Snell-Bold-SF.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/STIX-Italic-VF.woff2" as="font" type="font/woff2" crossorigin />
+
+  <meta property="og:type" content={isPost ? 'article' : 'website'} />
+  <meta property="og:url" content={canonicalURL} />
+  <meta property="og:title" content={pageTitle} />
+  <meta property="og:description" content={description} />
+  <meta property="og:image" content={new URL('/logo.png', site.url)} />
+  <meta name="twitter:card" content="summary" />
+
+  <ClientRouter fallback="none" />
+
+  <!-- 首次渲染和页面切换前设置主题，避免闪烁 -->
+  <script is:inline define:vars={{ light: color.light.background, dark: color.dark.background }}>
+    (function () {
+      function init(doc) {
+        const saved = localStorage.getItem('theme')
+        const isDark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+        doc.documentElement.classList.toggle('dark', isDark)
+        doc.documentElement.classList.toggle('reduce-motion', matchMedia('(prefers-reduced-motion: reduce)').matches)
+        doc.head.querySelector('meta[name="theme-color"]').content = isDark ? dark : light
+      }
+
+      document.addEventListener('astro:before-swap', event => init(event.newDocument))
+      init(document)
+    })()
+  </script>
+</head>

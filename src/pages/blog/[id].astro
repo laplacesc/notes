@@ -1,0 +1,47 @@
+---
+import type { Post } from '@/utils'
+import { render } from 'astro:content'
+import BackButton from '@/components/BackButton.astro'
+import PostDate from '@/components/PostDate.astro'
+import TagList from '@/components/TagList.astro'
+import TOC from '@/components/TOC.astro'
+import Waline from '@/components/Waline.astro'
+import { walineServer } from '@/config'
+import Layout from '@/layouts/Layout.astro'
+import { getPosts } from '@/utils'
+
+export async function getStaticPaths() {
+  return (await getPosts()).map(post => ({ params: { id: post.id }, props: { post } }))
+}
+
+interface Props {
+  post: Post
+}
+
+const { post } = Astro.props
+const { title, description, tags, draft, comment } = post.data
+const { Content, headings } = await render(post)
+---
+
+<Layout {title} {description} isPost>
+  <article class="heti">
+    <div class="relative">
+      <BackButton />
+      <h1 class="post-title">
+        <span transition:name={`post-${post.id}`} data-disable-theme-toggle-transition>{title}</span>
+      </h1>
+    </div>
+    <div id="post-date" class="mb-17.2 block c-primary font-time">
+      <PostDate {post} showUpdated />
+    </div>
+    <TOC {headings} />
+    <div id="post-content">
+      <Content />
+      {tags.length > 0 && (
+        <div class="mt-12.6 uno-decorative-line" />
+        <TagList {tags} />
+      )}
+      {walineServer && comment && !draft && <Waline />}
+    </div>
+  </article>
+</Layout>

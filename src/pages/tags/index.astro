@@ -1,0 +1,12 @@
+---
+import TagList from '@/components/TagList.astro'
+import Layout from '@/layouts/Layout.astro'
+import { getPosts, getTags } from '@/utils'
+
+const tags = getTags(await getPosts())
+---
+
+<Layout title="标签">
+  <div class="uno-decorative-line" />
+  <TagList {tags} />
+</Layout>

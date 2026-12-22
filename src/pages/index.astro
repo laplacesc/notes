@@ -1,0 +1,22 @@
+---
+import PostList from '@/components/PostList.astro'
+import Layout from '@/layouts/Layout.astro'
+import { getPosts } from '@/utils'
+
+const posts = await getPosts()
+const regular = posts.filter(post => !post.data.pin)
+const years = [...new Set(regular.map(post => post.data.publishDate.getFullYear()))]
+const sections = [
+  posts.filter(post => post.data.pin),
+  ...years.map(year => regular.filter(post => post.data.publishDate.getFullYear() === year)),
+].filter(section => section.length > 0)
+---
+
+<Layout>
+  {sections.map(section => (
+    <section class="mb-7.5">
+      <div class="uno-decorative-line" />
+      <PostList posts={section} showDescription />
+    </section>
+  ))}
+</Layout>

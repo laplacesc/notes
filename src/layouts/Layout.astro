@@ -1,0 +1,45 @@
+---
+import SoundEffect from '@/components/SoundEffect.astro'
+import Button from '@/components/Button.astro'
+import CodeCopyButton from '@/components/CodeCopyButton.astro'
+import Footer from '@/components/Footer.astro'
+import Head from '@/components/Head.astro'
+import Header from '@/components/Header.astro'
+import ImageZoom from '@/components/ImageZoom.astro'
+import Navbar from '@/components/Navbar.astro'
+import '@/styles/comment.css'
+import '@/styles/extension.css'
+import '@/styles/font.css'
+import '@/styles/global.css'
+import '@/styles/markdown.css'
+import '@/styles/transition.css'
+
+interface Props {
+  title?: string
+  description?: string
+  isPost?: boolean
+}
+
+const { title, description, isPost = false } = Astro.props
+---
+
+<!doctype html>
+<html lang="zh-CN" class:list={['font-sans', isPost && 'scroll-smooth']}>
+  <Head {title} {description} {isPost} />
+  <body>
+    <div
+      class="mx-auto max-w-205.848 min-h-vh min-h-dvh w-full px-[min(7.25vw,3.731rem)] py-10 lg:(mx-[max(5.75rem,calc(50vw-34.25rem))] my-20 max-w-[min(calc(75vw-16rem),44rem)] min-h-full p-0)"
+    >
+      <Header {isPost} />
+      <Navbar {isPost} />
+      <main class={isPost ? 'mb-10' : 'mb-12'}>
+        <slot />
+      </main>
+      <Footer />
+    </div>
+    <Button />
+    <SoundEffect />
+    <CodeCopyButton />
+    <ImageZoom />
+  </body>
+</html>

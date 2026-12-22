@@ -1,0 +1,30 @@
+---
+import type { Post } from '@/utils'
+import PostList from '@/components/PostList.astro'
+import TagList from '@/components/TagList.astro'
+import Layout from '@/layouts/Layout.astro'
+import { getPosts, getTags } from '@/utils'
+
+export async function getStaticPaths() {
+  const posts = await getPosts()
+  const tags = getTags(posts)
+  return tags.map(tag => ({
+    params: { tag },
+    props: { tag, tags, posts: posts.filter(post => post.data.tags.includes(tag)) },
+  }))
+}
+
+interface Props {
+  tag: string
+  tags: string[]
+  posts: Post[]
+}
+
+const { tag, tags, posts } = Astro.props
+---
+
+<Layout title={tag}>
+  <div class="uno-decorative-line" />
+  <TagList {tags} currentTag={tag} />
+  <PostList {posts} />
+</Layout>

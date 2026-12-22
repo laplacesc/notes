@@ -1,0 +1,20 @@
+---
+import type { Post } from '@/utils'
+import { getMinutes } from '@/utils'
+
+interface Props {
+  post: Post
+  showUpdated?: boolean
+}
+
+const { post, showUpdated = false } = Astro.props
+const { publishDate, updatedDate } = post.data
+// sv-SE 的日期格式就是 YYYY-MM-DD，且按本地时区取值
+const format = (date: Date) => date.toLocaleDateString('sv-SE')
+---
+
+<time datetime={format(publishDate)}>{format(publishDate)}</time>
+{showUpdated && updatedDate && (
+  <time datetime={format(updatedDate)} class="ml-1.75">updated {format(updatedDate)}</time>
+)}
+<span class="ml-1.5">{getMinutes(post.body)} min</span>

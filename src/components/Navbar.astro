@@ -1,0 +1,40 @@
+---
+import { getPagePath } from '@/utils'
+
+interface Props {
+  isPost: boolean
+}
+
+const { isPost } = Astro.props
+const path = getPagePath(Astro.url)
+
+const navItems = [
+  { href: '/', label: '文章', active: path === '/' || isPost },
+  { href: '/tags', label: '标签', active: path.startsWith('/tags') },
+  { href: '/about', label: '关于', active: path === '/about' },
+]
+---
+
+<nav
+  aria-label="站点导航"
+  class:list={[
+    'mb-10.5 text-3.6 font-semibold leading-2.45em font-navbar cjk:tracking-wide',
+    'lg:(uno-desktop-column text-4 bottom-[min(9.04rem+3.85vw,12.5rem)])',
+    isPost && 'hidden lg:block',
+  ]}
+>
+  <ul>
+    {navItems.map(({ href, label, active }) => (
+      <li>
+        <a
+          {href}
+          class={active
+            ? 'highlight-static c-primary font-bold after:bottom-0.7em'
+            : 'highlight-hover transition-[colors,font-weight] after:bottom-0.7em hover:(c-primary font-bold)'}
+        >
+          {label}
+        </a>
+      </li>
+    ))}
+  </ul>
+</nav>

@@ -1,0 +1,23 @@
+---
+import { footerLinks, site } from '@/config'
+
+const currentYear = new Date().getFullYear()
+const year = site.startYear === currentYear ? currentYear : `${site.startYear}-${currentYear}`
+const linkClass = 'highlight-hover py-0.8 transition-colors after:bottom-0.35em hover:c-primary'
+const external = { target: '_blank', rel: 'noopener noreferrer' }
+---
+
+<footer class="text-3 leading-1.25em font-navbar lg:(uno-desktop-column bottom-20 text-3.5)">
+  <p>
+    {footerLinks.map(({ name, url }, index) => (
+      <>
+        {index > 0 && ' / '}
+        <a class={linkClass} href={url} {...external}>{name}</a>
+      </>
+    ))}
+  </p>
+  <p>© {year} {site.author}</p>
+  <p>
+    Powered by <a class={linkClass} href="https://astro.build/" {...external}>Astro</a> and <a class={linkClass} href="https://github.com/radishzzz/astro-theme-retypeset" {...external}>Retypeset</a>
+  </p>
+</footer>

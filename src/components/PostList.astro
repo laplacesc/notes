@@ -1,0 +1,44 @@
+---
+import type { Post } from '@/utils'
+import PinIcon from '@/assets/icons/pin-icon.svg'
+import PostDate from '@/components/PostDate.astro'
+
+interface Props {
+  posts: Post[]
+  showDescription?: boolean
+}
+
+const { posts, showDescription = false } = Astro.props
+---
+
+<ul>
+  {posts.map(post => (
+    <li class:list={['mb-5.5', showDescription && 'lg:mb-10']}>
+      <h3 class="inline transition-colors hover:c-primary">
+        <a
+          class:list={['cjk:tracking-wide', showDescription && 'lg:(text-4.5 font-medium)']}
+          href={`/blog/${post.id}`}
+          transition:name={`post-${post.id}`}
+          data-disable-theme-toggle-transition
+        >
+          {post.data.title}
+        </a>
+        {showDescription && post.data.pin && (
+          <PinIcon
+            aria-label="置顶"
+            class="ml-0.25em inline-block aspect-square w-0.98em translate-y--0.1em lg:(w-1.05em translate-y--0.15em)"
+            fill="currentColor"
+          />
+        )}
+      </h3>
+      <div class="py-0.8 text-3.5 font-time lg:(ml-2.5 inline py-0 text-3.65)">
+        <PostDate {post} />
+      </div>
+      {showDescription && (
+        <div class="heti hidden lg:(mt-2.25 block)">
+          <p>{post.data.description}</p>
+        </div>
+      )}
+    </li>
+  ))}
+</ul>

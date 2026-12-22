@@ -1,0 +1,59 @@
+---
+import ThemeToggleIcon from '@/assets/icons/theme-toggle.svg'
+import { color } from '@/config'
+---
+
+<div
+  class="absolute right-7.25vw top-14.6 lg:(fixed bottom-[min(10.27rem+1.92vw,12rem)] right-[max(5rem,calc(50vw-35rem))] top-auto w-14rem) min-[823px]:max-lg:right-[calc(50vw-22rem)]"
+>
+  <button
+    id="theme-toggle-button"
+    class="aspect-square w-4 c-secondary active:scale-90 hover:c-primary"
+    data-light={color.light.background}
+    data-dark={color.dark.background}
+    aria-label="切换亮色／暗色主题"
+  >
+    <ThemeToggleIcon aria-hidden="true" fill="currentColor" />
+  </button>
+</div>
+
+<script>
+function applyTheme(isDark: boolean) {
+  document.documentElement.classList.toggle('dark', isDark)
+
+  const { light, dark } = document.getElementById('theme-toggle-button')!.dataset
+  document.head.querySelector('meta[name="theme-color"]')!.setAttribute('content', (isDark ? dark : light)!)
+}
+
+function toggleTheme() {
+  const isDark = !document.documentElement.classList.contains('dark')
+  localStorage.setItem('theme', isDark ? 'dark' : 'light')
+  applyTheme(isDark)
+}
+
+document.addEventListener('click', (e) => {
+  if (!(e.target instanceof Element) || !e.target.closest('#theme-toggle-button')) {
+    return
+  }
+
+  const root = document.documentElement
+  if (root.classList.contains('reduce-motion') || !document.startViewTransition) {
+    toggleTheme()
+    return
+  }
+
+  root.style.setProperty('view-transition-name', 'theme-toggle-transition')
+  root.setAttribute('data-theme-changing', '')
+  document.startViewTransition(toggleTheme).finished.then(() => {
+    root.style.removeProperty('view-transition-name')
+    root.removeAttribute('data-theme-changing')
+  })
+})
+
+// 手动选过主题后不再跟随系统
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+  if (!localStorage.getItem('theme')) {
+    applyTheme(e.matches)
+  }
+})
+</script>
