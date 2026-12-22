@@ -2,7 +2,7 @@
 
 ## 项目概述
 
-「不理之山の笔记」，部署在 <https://notes.laplacesc.com> 的个人中文技术笔记站，主题是网络、代理、远程桌面、系统运维等实践记录。基于 Astro 6 生成纯静态站点，主题是精简为单语言的 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset)，源码直接放在 `src/` 中，不是 npm 依赖。仓库里绝大部分改动是**写文章**。
+「不理之山の笔记」，部署在 <https://notes.laplacesc.com> 的个人中文技术笔记站，主题是网络、代理、远程桌面、系统运维等实践记录。基于 Astro 7 生成纯静态站点，主题是精简为单语言的 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset)，源码直接放在 `src/` 中，不是 npm 依赖。仓库里绝大部分改动是**写文章**。
 
 ## 架构与数据流
 

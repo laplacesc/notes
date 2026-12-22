@@ -13,6 +13,8 @@ export default defineConfig({
   trailingSlash: 'never',
   // 生成 /blog/x.html 而非 /blog/x/index.html，避免 Cloudflare Pages 补斜杠的 308 跳转
   build: { format: 'file' },
+  // v7 默认的 'jsx' 会删掉行内元素之间的空格，日期与阅读时长等间距会变窄
+  compressHTML: true,
   prefetch: { prefetchAll: true, defaultStrategy: 'viewport' },
   integrations: [UnoCSS({ injectReset: true }), sitemap()],
   markdown: {
