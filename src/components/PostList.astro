@@ -2,6 +2,7 @@
 import type { Post } from '@/utils'
 import PinIcon from '@/assets/icons/pin-icon.svg'
 import PostDate from '@/components/PostDate.astro'
+import { getDescription } from '@/utils'
 
 interface Props {
   posts: Post[]
@@ -31,12 +32,16 @@ const { posts, showDescription = false } = Astro.props
           />
         )}
       </h3>
-      <div class="py-0.8 text-3.5 font-time lg:(ml-2.5 inline py-0 text-3.65)">
+      <div
+        class="py-0.8 text-3.5 font-time lg:(ml-2.5 inline py-0 text-3.65 [view-transition-name:none]!)"
+        transition:name={`time-${post.id}`}
+        data-disable-theme-toggle-transition
+      >
         <PostDate {post} />
       </div>
       {showDescription && (
         <div class="heti hidden lg:(mt-2.25 block)">
-          <p>{post.data.description}</p>
+          <p>{getDescription(post)}</p>
         </div>
       )}
     </li>

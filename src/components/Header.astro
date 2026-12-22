@@ -14,8 +14,8 @@ const TitleTag = isPost ? 'h2' : 'h1'
     class:list={[
       'font-bold font-title',
       isPost
-        ? 'mb-2.8 mt-3 text-5.375 c-secondary lg:(mb-1.8 mt-0 text-7.5 c-primary)'
-        : 'mb-1.8 w-75% text-7.5 c-primary lg:w-full',
+        ? 'mb-2.8 mt-3 text-5.375 c-secondary lg:(mb-1.8 mt-0 text-9 c-primary)'
+        : 'mb-1.8 w-75% text-8 c-primary lg:(w-full text-9)',
     ]}
   >
     <!-- 多包一层 div，避免 iOS 页面切换时文字被裁切 -->
@@ -25,18 +25,11 @@ const TitleTag = isPost ? 'h2' : 'h1'
       data-disable-theme-toggle-transition
     >
       <a id="site-title-link" href="/">
-        <img
-          src="/logo.svg"
-          alt=""
-          width="56"
-          height="56"
-          class:list={[isPost ? 'mr-2 inline-block h-7 w-7 align-middle lg:(mb-3 block h-14 w-14)' : 'mb-3 block h-14 w-14']}
-        />
         {site.title}
       </a>
     </div>
   </TitleTag>
-  <p class:list={['text-3.5 c-secondary font-navbar lg:text-4', isPost ? 'hidden lg:block' : 'w-75% lg:w-full']}>
+  <p class:list={['text-3.5 c-secondary font-navbar lg:text-4', isPost ? 'invisible lg:visible' : 'w-75% lg:w-full']}>
     {site.subtitle}
   </p>
 </header>

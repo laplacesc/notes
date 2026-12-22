@@ -3,9 +3,11 @@ import SoundEffect from '@/components/SoundEffect.astro'
 import Button from '@/components/Button.astro'
 import CodeCopyButton from '@/components/CodeCopyButton.astro'
 import Footer from '@/components/Footer.astro'
+import GithubCard from '@/components/GithubCard.astro'
 import Head from '@/components/Head.astro'
 import Header from '@/components/Header.astro'
 import ImageZoom from '@/components/ImageZoom.astro'
+import MediaEmbed from '@/components/MediaEmbed.astro'
 import Navbar from '@/components/Navbar.astro'
 import '@/styles/comment.css'
 import '@/styles/extension.css'
@@ -17,15 +19,16 @@ import '@/styles/transition.css'
 interface Props {
   title?: string
   description?: string
+  image?: string
   isPost?: boolean
 }
 
-const { title, description, isPost = false } = Astro.props
+const { title, description, image, isPost = false } = Astro.props
 ---
 
 <!doctype html>
 <html lang="zh-CN" class:list={['font-sans', isPost && 'scroll-smooth']}>
-  <Head {title} {description} {isPost} />
+  <Head {title} {description} {image} {isPost} />
   <body>
     <div
       class="mx-auto max-w-205.848 min-h-vh min-h-dvh w-full px-[min(7.25vw,3.731rem)] py-10 lg:(mx-[max(5.75rem,calc(50vw-34.25rem))] my-20 max-w-[min(calc(75vw-16rem),44rem)] min-h-full p-0)"
@@ -40,6 +43,8 @@ const { title, description, isPost = false } = Astro.props
     <Button />
     <SoundEffect />
     <CodeCopyButton />
+    <GithubCard />
+    <MediaEmbed />
     <ImageZoom />
   </body>
 </html>

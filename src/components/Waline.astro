@@ -4,13 +4,11 @@ import walineCSS from '@waline/client/style?url'
 import { walineServer } from '@/config'
 import { getPagePath } from '@/utils'
 
-const emojiCDN = 'https://cdn.jsdelivr.net/npm/@waline/emojis@1.2.0'
 const walineConfig = {
   serverURL: walineServer,
   path: getPagePath(Astro.url),
   lang: 'zh-CN',
-  locale: { placeholder: '欢迎留言（填写邮箱可收到回复提醒）' },
-  emoji: [`${emojiCDN}/bmoji`, `${emojiCDN}/weibo`],
+  emoji: ['https://cdn.jsdelivr.net/npm/@waline/emojis@1.2.0/tw-emoji'],
   search: false,
   imageUploader: false,
   walineJS,
@@ -45,6 +43,7 @@ async function setupWaline() {
     walineInstance = init({
       el: '#waline',
       dark: 'html.dark',
+      requiredMeta: ['nick', 'mail'],
       highlighter: false,
       texRenderer: false,
       noCopyright: true,

@@ -8,7 +8,7 @@ import TOC from '@/components/TOC.astro'
 import Waline from '@/components/Waline.astro'
 import { walineServer } from '@/config'
 import Layout from '@/layouts/Layout.astro'
-import { getPosts } from '@/utils'
+import { getDescription, getPosts } from '@/utils'
 
 export async function getStaticPaths() {
   return (await getPosts()).map(post => ({ params: { id: post.id }, props: { post } }))
@@ -19,11 +19,11 @@ interface Props {
 }
 
 const { post } = Astro.props
-const { title, description, tags, draft, comment } = post.data
+const { title, tags, draft, comment } = post.data
 const { Content, headings } = await render(post)
 ---
 
-<Layout {title} {description} isPost>
+<Layout {title} description={getDescription(post)} image={`/og/${post.id}.png`} isPost>
   <article class="heti">
     <div class="relative">
       <BackButton />
@@ -31,7 +31,12 @@ const { Content, headings } = await render(post)
         <span transition:name={`post-${post.id}`} data-disable-theme-toggle-transition>{title}</span>
       </h1>
     </div>
-    <div id="post-date" class="mb-17.2 block c-primary font-time">
+    <div
+      id="post-date"
+      class="mb-17.2 block c-primary font-time"
+      transition:name={`time-${post.id}`}
+      data-disable-theme-toggle-transition
+    >
       <PostDate {post} showUpdated />
     </div>
     <TOC {headings} />

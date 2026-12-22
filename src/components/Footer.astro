@@ -10,10 +10,7 @@ const external = { target: '_blank', rel: 'noopener noreferrer' }
 <footer class="text-3 leading-1.25em font-navbar lg:(uno-desktop-column bottom-20 text-3.5)">
   <p>
     {footerLinks.map(({ name, url }, index) => (
-      <>
-        {index > 0 && ' / '}
-        <a class={linkClass} href={url} {...external}>{name}</a>
-      </>
+      <>{index > 0 && '/'}<a class={linkClass} href={url} {...external}>{name}</a></>
     ))}
   </p>
   <p>© {year} {site.author}</p>

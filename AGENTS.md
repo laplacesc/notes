@@ -2,21 +2,22 @@
 
 ## 项目概述
 
-「不理之山の笔记」，部署在 <https://notes.laplacesc.com> 的个人中文技术笔记站，主题是网络、代理、远程桌面、系统运维等实践记录。基于 Astro 7 生成纯静态站点，主题是精简为单语言的 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset)，源码直接放在 `src/` 中，不是 npm 依赖。仓库里绝大部分改动是**写文章**。
+「不理之山」，部署在 <https://notes.laplacesc.com> 的个人中文技术笔记站，主题是网络、代理、远程桌面、系统运维等实践记录。基于 Astro 7 生成纯静态站点，主题是精简为单语言的 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset)，源码直接放在 `src/` 中，不是 npm 依赖。仓库里绝大部分改动是**写文章**。
 
 ## 架构与数据流
 
 - 文章：`src/content/blog/*.md` → `src/content.config.ts`（zod 校验，tags 小写去重）→ `src/pages/blog/[id].astro` → `src/layouts/Layout.astro`。
-- markdown 管线（`astro.config.ts`）：`remark-admonition` → heading ids → 标题锚点 → 图片转 figure → 外链新窗口打开 → 代码复制按钮；高亮用 Shiki（github-light/dark）。
-- 首页、标签页和 RSS 都通过 `src/utils.ts` 的 `getPosts` 读取文章。
-- RSS（`src/pages/rss.xml.ts`）单独渲染正文，只带提示块插件，并把站内链接改成绝对地址。
+- markdown 管线（`astro.config.ts`）：指令语法（嵌入、折叠块、画廊）→ 提示块 → 阅读时长 → KaTeX → Mermaid → heading ids → 标题锚点 → 图片转 figure → 外链新窗口打开 → 代码复制按钮；高亮用 Shiki（github-light/dark）。
+- 首页、标签页、订阅源和分享图都通过 `src/utils.ts` 的 `getPosts` 读取文章。
+- RSS 和 Atom（`src/feed.ts`）单独渲染正文，嵌入内容换成普通链接，并把站内链接改成绝对地址。
+- 分享图（`src/pages/og/[...image].ts`）构建时按文章生成 `/og/<slug>.png`，字体在 `src/assets/og/`。
 - 构建产物是 `dist/*.html`（`build.format: 'file'`）。构建期的 `Astro.url.pathname` 带 `.html`，取线上路径用 `getPagePath`。
 
 ## 主要目录
 
 |路径|用途|
 |---|---|
-|`src/config.ts`|站点标题、副标题、页脚链接、配色、Waline 地址|
+|`src/config.ts`|站点标题、副标题、页脚链接、配色、Waline 地址、Umami 统计|
 |`src/content/blog/`|文章，`<slug>.md` 对应 `/blog/<slug>`|
 |`src/content/about.md`|关于页正文，含项目列表|
 |`src/components/`|页面组件和客户端脚本|
@@ -47,7 +48,7 @@ pnpm preview
   ```yaml
   ---
   title: VLESS Reality 自建节点部署教程
-  description: 一行摘要。
+  description: 一行摘要。   # 可选，省略时截取正文前 120 字
   publishDate: '2026-07-06 08:00:00'   # 带单引号，本地时间
   tags:
   - 网络            # 第一个是中文大类：网络 / 系统 / 后端 / 版本控制
@@ -58,11 +59,16 @@ pnpm preview
 
 - 正文从 `##` 开始，章节编号写成 `## 一、…` 或 `## 1. …`，同一篇文章内保持统一。
 - 提示块写成 `> [!TIP/标题]`，可选类型有 NOTE、TIP、IMPORTANT、WARNING、CAUTION（由 `src/plugins/remark-admonition.mjs` 处理）。
+- 公式：行内 `$…$`，独立成行 `$$…$$`。正文里同一段出现两个 `$` 会被当成公式，普通美元符号写成 `\$` 或放进行内代码。
+- 折叠块：`:::fold[标题]` 到 `:::`。画廊：`:::gallery` 到 `:::`，里面放多张图片。图片 alt 以 `_` 开头时不显示图注。
+- 嵌入（独占一行）：`::github{repo="owner/name"}`、`::youtube{id="…"}`、`::bilibili{id="BV…"}`、`::tweet{url="…"}`、`::codepen{url="…"}`、`::spotify{url="…"}`。名称或参数写错会让构建失败。
 - 代码块要标注语言。不支持 `title="…"`，文件名或说明写在代码块前的正文里。
 - 敏感信息一律用占位符：`<服务器IP>`、`<UUID>`、`<user>`，域名用 `example.com`、`node.example.com`、`corp.example.com`。
 - 站内链接写成 `[文字](/blog/<slug>)`，**不要带结尾斜杠**（配置为 `trailingSlash: 'never'` 加 `build.format: 'file'`）。
 
 ### 图表：只用 Excalidraw
+
+站点支持 ` ```mermaid ` 代码块，但本仓库的文章仍按下面的约定画图。
 
 - 架构图、流程图、链路图一律用 Excalidraw 画，**不用 ASCII 图或 Mermaid**。导出为透明背景、内嵌 scene 的 SVG，放到 `public/diagrams/<name>.svg`，在文中写成 `![中文说明](/diagrams/<name>.svg)`。
 - 暗色模式由 `src/styles/markdown.css` 中的 `html.dark img[src*='/diagrams/'] { filter: invert(93%) hue-rotate(180deg) }` 统一反色，所以导出时不要带背景色。

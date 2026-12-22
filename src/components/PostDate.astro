@@ -1,6 +1,6 @@
 ---
 import type { Post } from '@/utils'
-import { getMinutes } from '@/utils'
+import { render } from 'astro:content'
 
 interface Props {
   post: Post
@@ -9,6 +9,7 @@ interface Props {
 
 const { post, showUpdated = false } = Astro.props
 const { publishDate, updatedDate } = post.data
+const { remarkPluginFrontmatter } = await render(post)
 // sv-SE 的日期格式就是 YYYY-MM-DD，且按本地时区取值
 const format = (date: Date) => date.toLocaleDateString('sv-SE')
 ---
@@ -17,4 +18,4 @@ const format = (date: Date) => date.toLocaleDateString('sv-SE')
 {showUpdated && updatedDate && (
   <time datetime={format(updatedDate)} class="ml-1.75">updated {format(updatedDate)}</time>
 )}
-<span class="ml-1.5">{getMinutes(post.body)} min</span>
+<span class="ml-1.5">{remarkPluginFrontmatter.minutes} min</span>

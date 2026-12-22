@@ -1,21 +1,14 @@
 import { visit } from 'unist-util-visit'
 
-// 独占一段的图片转为 figure，alt 作为图注
-export function rehypeFigure() {
+// mermaid 代码块转为 <pre class="mermaid">，由 MediaEmbed.astro 在浏览器里渲染
+export function rehypeMermaid() {
   return (tree) => {
-    visit(tree, { tagName: 'p' }, (node) => {
-      const [img] = node.children
-      if (node.children.length !== 1 || img.tagName !== 'img' || !img.properties.alt) {
-        return
+    visit(tree, { tagName: 'pre' }, (node) => {
+      const [code] = node.children
+      if (code?.properties?.className?.includes('language-mermaid')) {
+        node.properties = { className: ['mermaid'] }
+        node.children = code.children
       }
-
-      node.tagName = 'figure'
-      node.children.push({
-        type: 'element',
-        tagName: 'figcaption',
-        properties: {},
-        children: [{ type: 'text', value: img.properties.alt }],
-      })
     })
   }
 }

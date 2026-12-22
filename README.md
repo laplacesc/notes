@@ -1,6 +1,6 @@
 <p align="center"><img src="public/logo.svg" alt="不理之山 logo" width="160"></p>
 
-# 不理之山の笔记
+# 不理之山
 
 个人笔记与知识库，记录 AI、开发、网络与系统相关的实践。使用 Markdown 编写，基于 [Astro](https://astro.build/) 和 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset) 主题 构建。
 

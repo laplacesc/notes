@@ -1,5 +1,5 @@
 export const site = {
-  title: '不理之山の笔记',
+  title: '不理之山',
   subtitle: '网络、系统与开发实践',
   description: '个人笔记与知识库，记录 AI、开发、网络与系统相关的实践。',
   author: '不理之山',
@@ -9,6 +9,12 @@ export const site = {
 
 // Waline 服务端地址，留空则不显示评论
 export const walineServer = 'https://waline.laplacesc.com'
+
+// Umami 统计，websiteId 留空则不加载；自建服务改 script 地址
+export const umami = {
+  websiteId: '',
+  script: 'https://cloud.umami.is/script.js',
+}
 
 export const footerLinks = [
   { name: 'RSS', url: '/rss.xml' },

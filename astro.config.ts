@@ -1,12 +1,18 @@
 import { rehypeHeadingIds, unified } from '@astrojs/markdown-remark'
 import sitemap from '@astrojs/sitemap'
 import { defineConfig } from 'astro/config'
+import rehypeKatex from 'rehype-katex'
+import remarkDirective from 'remark-directive'
+import remarkMath from 'remark-math'
 import UnoCSS from '@unocss/astro'
 import { site } from './src/config'
 import { rehypeCodeCopyButton } from './src/plugins/rehype-code-copy-button.mjs'
-import { rehypeFigure, rehypeExternalLinks } from './src/plugins/rehype-content.mjs'
+import { rehypeExternalLinks, rehypeMermaid } from './src/plugins/rehype-content.mjs'
 import { rehypeHeadingAnchor } from './src/plugins/rehype-heading-anchor.mjs'
+import { rehypeImageProcessor } from './src/plugins/rehype-image-processor.mjs'
 import { remarkAdmonition } from './src/plugins/remark-admonition.mjs'
+import { remarkDirectives } from './src/plugins/remark-directives.mjs'
+import { remarkReadingTime } from './src/plugins/remark-reading-time.mjs'
 
 export default defineConfig({
   site: site.url,
@@ -19,15 +25,18 @@ export default defineConfig({
   integrations: [UnoCSS({ injectReset: true }), sitemap()],
   markdown: {
     processor: unified({
-      remarkPlugins: [remarkAdmonition],
+      remarkPlugins: [remarkDirective, remarkMath, remarkDirectives, remarkAdmonition, remarkReadingTime],
       rehypePlugins: [
+        rehypeKatex,
+        rehypeMermaid,
         rehypeHeadingIds,
         rehypeHeadingAnchor,
-        rehypeFigure,
+        rehypeImageProcessor,
         rehypeExternalLinks,
         rehypeCodeCopyButton,
       ],
     }),
+    syntaxHighlight: { type: 'shiki', excludeLangs: ['math', 'mermaid'] },
     shikiConfig: {
       themes: { light: 'github-light', dark: 'github-dark' },
     },
