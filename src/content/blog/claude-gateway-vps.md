@@ -13,7 +13,7 @@ tags:
 - docker-compose
 ---
 
-本文从一台空白 VPS 开始，搭建一个给 Claude Code 使用的反代服务。步骤根据 2026-12-22 的一次实际部署整理，并把当时踩到的坑提前写进了配置。文中的 IP、域名、UUID 和密钥都是占位符。
+本文从一台空白 VPS 开始，搭一个给 Claude Code 用的反代。步骤整理自 2026-12-22 的一次实际部署，当时踩到的坑已经提前写进配置。文中的 IP、域名、UUID 和密钥都是占位符。
 
 > [!WARNING/使用前确认]
 > 用订阅账号的 OAuth 凭据做反代，可能不符合服务商条款，账号有被限制的风险。请先阅读 Anthropic 的服务条款和当地法规。本文只讨论自用场景。
@@ -164,7 +164,7 @@ rules:
 | --- | --- |
 | `fake-ip-range: 28.0.0.1/8` | ShellCrash 的 nftables 规则把 `28.0.0.0/8` 写死为 fake-ip 网段。用 Mihomo 默认的 `198.18.0.1/16` 时，非常用端口的流量不会被接管，会直接连向假 IP |
 | `fake-ip-filter` 中的 `argotunnel.com` | 让 cloudflared 拿到真实 IP。它连接的是 7844 端口，不在 ShellCrash 默认接管的端口里，会直连出去 |
-| `allow-lan: true`、DNS 监听 `0.0.0.0` | 容器流量从 Docker 网桥进来，只监听回环地址时接不到。暴露面由第 5 步的防火墙收口 |
+| `allow-lan: true`、DNS 监听 `0.0.0.0` | 容器流量从 Docker 网桥进来，只监听回环地址时接不到。哪些网卡能访问，由第 5 步的防火墙限制 |
 
 检查配置：
 
@@ -193,13 +193,13 @@ done
 | --- | --- |
 | `disoverride=1` | 直接使用自己的 YAML，不让 ShellCrash 改写。因此端口要在两边保持一致 |
 | `firewall_area=2` | 只接管本机流量，不做局域网网关 |
-| `vm_redir=ON`、`vm_ipv4` | 额外接管来自 `172.16.0.0/12` 的容器流量。**漏掉这一项，容器会解析到假 IP，但没有人转发** |
+| `vm_redir=ON`、`vm_ipv4` | 额外接管来自 `172.16.0.0/12` 的容器流量。**漏掉这一项，容器会解析到假 IP，流量却没人转发** |
 
 Docker 默认先从 `172.17.0.0/16` 开始分配网段。如果自定义过地址池，用到了 `192.168.0.0/16`，要把对应网段加进 `vm_ipv4`。
 
 ### 5. 限制代理端口
 
-代理和 DNS 端口监听在所有网卡上，不加限制就成了公网开放代理。写入 `/etc/nftables-ipproxy.conf`：
+代理和 DNS 端口监听在所有网卡上，不加限制就成了公网上的开放代理。写入 `/etc/nftables-ipproxy.conf`：
 
 ```text
 table inet ipproxy {
@@ -212,7 +212,7 @@ table inet ipproxy {
 ```
 
 > [!IMPORTANT/按网卡放行，不要按源地址]
-> 本机发出的 DNS 查询被重定向到 `5335` 后，源地址仍是网卡 IP（`<网卡内网IP>`），不是 `127.0.0.1`。如果规则写成只放行 `127.0.0.1` 和 Docker 网段，`dig @8.8.8.8` 这类查询会被误丢弃而超时。
+> 本机发出的 DNS 查询被重定向到 `5335` 后，源地址仍是网卡 IP（`<网卡内网IP>`），不是 `127.0.0.1`。如果规则只放行 `127.0.0.1` 和 Docker 网段，`dig @8.8.8.8` 这类查询会被误丢，最后超时。
 
 写入 `/etc/systemd/system/ipproxy-firewall.service`，让规则开机生效：
 
@@ -285,7 +285,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.anthropic.com/v1/models
 
 - 服务为 `active`，`resolv.conf` 仍指向 `../run/systemd/resolve/stub-resolv.conf`。
 - `api.anthropic.com` 解析为 `28.x.x.x`，`argotunnel.com` 解析为 `198.41.x.x`。
-- 最后一条返回 `401`。没带 key，所以 401 就说明网络已经通了。
+- 最后一条返回 `401`。请求没带 key，能收到 401 就说明网络已经通了。
 
 面板不对公网开放，在本机建立隧道后访问 `http://127.0.0.1:9999/ui/`，后端地址填 `http://127.0.0.1:9999`，密钥填配置里的 `secret`：
 
@@ -348,13 +348,15 @@ curl -s http://127.0.0.1:8080/api/healthz
 
 ### 2. 登录 Claude
 
+整个流程要在 5 分钟内完成：
+
 ```bash
 docker exec -it cli-proxy-api /CLIProxyAPI/CLIProxyAPI -claude-login -no-browser
 ```
 
 1. 在本机浏览器打开终端打印的地址，完成授权。
 2. 浏览器会跳到 `http://localhost:54545/...`，页面打不开是正常的，因为回调服务在容器里。
-3. 约 15 秒后，终端会提示 `Paste the Claude callback URL`。把地址栏的完整地址粘贴进去。整个流程要在 5 分钟内完成。
+3. 约 15 秒后，终端会提示 `Paste the Claude callback URL`。把地址栏的完整地址粘贴进去。
 
 凭据保存在 `/opt/oh-my-cpa/auths/`。
 
@@ -434,7 +436,7 @@ unset CPA_KEY
 - `key=-` 表示从标准输入读取，key 不会出现在命令行历史里。
 - 地址要写容器名，不能写 `127.0.0.1`。在 magpie 容器里，它指向 magpie 自己。
 
-`provider test` 会真实发送一个很小的请求，看到 `✓ anthropic` 就说明从 magpie 到 Claude 的整条出站链路已经打通。
+`provider test` 会真实发送一个很小的请求，看到 `✓ anthropic` 就说明从 magpie 到 Claude 的整条出站链路已经通了。
 
 ### 3. 给客户端发 key
 
@@ -446,9 +448,7 @@ docker exec magpie magpie gateway-key list
 docker exec magpie magpie gateway-key limit <key ID> week --cost 50
 ```
 
-第一条命令会打印 `sk-magpie-key-…`。第三条可选，表示每周最多使用 50 美元额度。
-
-管理页和网关共用 `3430` 端口。完成下一节的隧道配置后，打开 `https://magpie.example.com/?k=<MAGPIE_WEB_KEY>` 进入管理页，key 在 `/opt/magpie/.env` 里。
+第一条命令会打印 `sk-magpie-key-…`。第三条可选，表示每周最多用 50 美元额度。
 
 ## 七、通过 Cloudflare Tunnel 对外提供服务
 
@@ -470,13 +470,15 @@ EOF
 docker compose up -d
 ```
 
+使用 `--protocol http2` 的原因见 [iStoreOS 部署 Cloudflare Tunnel 与 QUIC 断连排查](/blog/istoreos-cloudflare-tunnel)。
+
 在隧道的 Public Hostname 中只添加一条：
 
 | 公网域名 | 源站 |
 | --- | --- |
 | `magpie.example.com` | `http://127.0.0.1:3430` |
 
-这个域名同时提供管理页（`/`）和网关接口（`/v1/*`）。前者用 `MAGPIE_WEB_KEY` 登录，后者用网关 key 鉴权。
+管理页和网关共用 `3430` 端口，所以这个域名同时提供管理页（`/`）和网关接口（`/v1/*`）。前者用 `MAGPIE_WEB_KEY` 登录，后者用网关 key 鉴权。
 
 等几十秒后检查：
 
@@ -487,12 +489,12 @@ curl -s -o /dev/null -w '%{http_code}\n' https://magpie.example.com/v1/models
 
 第一条应为 `200`。第二条应为 `401`，说明公网能到达网关，并且没有 key 会被拒绝。
 
+隧道通了以后，打开 `https://magpie.example.com/?k=<MAGPIE_WEB_KEY>` 进入管理页，key 在 `/opt/magpie/.env` 里。
+
 > [!CAUTION/管理页也在公网上]
 > magpie 管理页能修改配置和发放 key，公开后只靠 `MAGPIE_WEB_KEY` 保护。必须使用随机生成的长 key，不要把带 `?k=` 的链接发给别人。如果只想公开网关，把源站改成 `http://127.0.0.1:3425`，管理页改用 SSH 隧道访问。
 >
-> `8080` 和 `9999` 同样是管理面，本文不公开，通过 SSH 隧道访问。
-
-使用 `--protocol http2` 的原因见 [iStoreOS 部署 Cloudflare Tunnel 与 QUIC 断连排查](/blog/istoreos-cloudflare-tunnel)。
+> `8080` 和 `9999` 也是管理面，本文不公开，要用时走 SSH 隧道。
 
 ## 八、配置 Claude Code
 
@@ -558,7 +560,7 @@ curl -s https://magpie.example.com/v1/messages \
 docker compose pull && docker compose up -d
 ```
 
-本文的镜像都使用 `latest`，每次拉取都可能跨版本。需要稳定时，把镜像改成固定版本号。
+本文的镜像都使用 `latest`，每次拉取都可能跨版本。想要稳定，就把镜像改成固定版本号。
 
 ## 十一、参考资料
 
