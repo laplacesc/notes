@@ -12,7 +12,7 @@ export const walineServer = 'https://waline.laplacesc.com'
 
 // Umami 统计，websiteId 留空则不加载；自建服务改 script 地址
 export const umami = {
-  websiteId: '',
+  websiteId: 'a7afd32a-8b66-479e-88d7-ef53a45506d8',
   script: 'https://cloud.umami.is/script.js',
 }
 
