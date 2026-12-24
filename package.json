@@ -2,7 +2,7 @@
   "private": true,
   "name": "laplacesc-notes",
   "version": "3.0.0",
-  "description": "个人笔记与知识库",
+  "description": "Personal notes and knowledge base on AI, development, networking and systems",
   "type": "module",
   "scripts": {
     "dev": "astro dev",
