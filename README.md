@@ -2,18 +2,20 @@
 
 # 不理之山
 
-个人笔记与知识库，记录 AI、开发、网络与系统相关的实践。使用 Markdown 编写，基于 [Astro](https://astro.build/) 和 [Retypeset](https://github.com/radishzzz/astro-theme-retypeset) 主题 构建。
+English | [简体中文](README.zh-CN.md)
 
-- 站点：<https://notes.laplacesc.com>
+Personal notes and knowledge base covering hands-on work with AI, development, networking and systems. Written in Markdown (in Chinese) and built with [Astro](https://astro.build/) and the [Retypeset](https://github.com/radishzzz/astro-theme-retypeset) theme.
 
-## 本地运行
+- Site: <https://notes.laplacesc.com>
+
+## Run locally
 
 ```bash
 pnpm install
-pnpm dev       # 开发预览
-pnpm build     # 输出静态站点到 dist/
+pnpm dev       # development preview
+pnpm build     # build the static site into dist/
 ```
 
-## 写作
+## Writing
 
-文章放在 `src/content/blog/<slug>.md`，地址为 `/blog/<slug>`。frontmatter、提示块、图表等写作规范见 [AGENTS.md](AGENTS.md)。
+Posts live in `src/content/blog/<slug>.md` and are served at `/blog/<slug>`. See [AGENTS.md](AGENTS.md) for the writing conventions, including frontmatter, callouts and diagrams.
