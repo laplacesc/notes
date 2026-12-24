@@ -74,6 +74,8 @@ shred -u <安装日志>
 
 > 面板端口默认对公网开放。建议在服务商防火墙限制来源，或只通过 SSH 隧道访问。
 
+> 面板的 IP 证书有效期不到 7 天，默认续期方式需要占用 `80` 端口。第 4 节装好 Nginx 后，必须按第 4.4 节改用 webroot 续期，否则证书几天后就会过期。
+
 ## 3. 添加 Cloudflare DNS 记录
 
 在 Cloudflare 为子域名添加 A 记录指向 VPS：
@@ -165,6 +167,30 @@ certbot reconfigure --cert-name node.example.com --webroot -w /var/www/html \
 3. 将 `/var/www/html/index.html` 备份到站点目录之外。先上传 `out/_next/static/` 到 `/var/www/html/_next/static/`，再用 `out/index.html` 替换首页，并将原始 `LICENSE` 发布为 `stylekit-license.txt`。确保 Nginx 可读取文件（例如 `644`）和遍历目录（例如 `755`）。服务器不需要运行 Node.js，也不需要重载 Nginx 或 Xray、修改 DNS。
 
 公网访问 `https://node.example.com/`，不要加 `:8443`。`8443` 只监听服务器的 `127.0.0.1`，不是公网端口。
+
+### 4.4 面板 IP 证书改用 webroot 续期
+
+3x-ui 安装时，acme.sh 用 standalone 模式签发面板的 IP 证书，续期时要自己监听 `80`。Nginx 占用 `80` 后，续期会一直报 `tcp port 80 is already used`，而 cron 丢弃了标准输出，不容易发现。这张证书由 acme.sh 管理，与第 4.1 节 Certbot 管理的域名证书无关。
+
+把续期方式改为 webroot，由 Nginx 响应验证请求：
+
+```bash
+IP=<服务器IP>
+CONF=/root/.acme.sh/${IP}_ecc/${IP}.conf
+sed -i "s#^Le_Webroot=.*#Le_Webroot='/var/www/html'#" "$CONF"
+grep '^Le_Webroot' "$CONF"
+```
+
+第 4.2 节的 `80` 站点是唯一监听 `80` 的站点，用 IP 访问时也由它响应，不需要另加配置。如果还有其他站点监听 `80`，要确认用 IP 访问 `/.well-known/acme-challenge/` 时读取的也是 `/var/www/html`。
+
+然后运行 cron 使用的同一条命令，并查看证书到期时间：
+
+```bash
+/root/.acme.sh/acme.sh --cron --home /root/.acme.sh
+openssl x509 -in /root/cert/ip/fullchain.pem -noout -enddate
+```
+
+证书已过期或到了续期时间，会立即续期并重启 `x-ui`，代理会短暂断开；还没到时间则显示 `Skipping`，之后由 cron 自动续期。过几天再查一次到期时间，确认日期已经更新。
 
 ## 5. 创建 VLESS + Reality 入站
 
@@ -296,6 +322,7 @@ curl -s --resolve node.example.com:443:<服务器IP> https://node.example.com/ |
 | 延迟 `-1 ms` / 握手失败 | SNI 与 `servername`、公钥、Short ID、`flow` 是否逐字一致 |
 | 升级 Xray 后握手失败 | 先对照第 5.2 节区分 `minClientVer` 和 `X25519MLKEM768`；若只有小火箭失败，先检查节点自己的 TLS 指纹。 |
 | 改过服务端 SNI 后旧配置失效 | 客户端 `servername` 必须同步更新 |
+| 面板提示证书过期，但伪装站点正常 | 面板用的是 IP 证书，续期时可能与 Nginx 争用 `80`，见第 4.4 节 |
 | 域名解析到 `198.18.x.x` | Clash fake-ip，见第 6 节提示 |
 | 域名连不上、IP 能连 | Cloudflare 记录是否误开橙云 |
 | Mihomo 日志出现 `REALITY authentication failed` | 服务端使用 `v26.9.9` 及以上内核时，检查 `reality-opts` 是否加了 `support-x25519mlkem768: true`，见第 6.3 节 |
