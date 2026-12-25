@@ -202,7 +202,7 @@ Release Notes 写给准备升级的用户，回答两个问题：值不值得升
 
 ### Release Notes 模板
 
-模板改自 [GitHubStart 的 Release Notes 指南](https://githubstart.com/zh-Hans/guides/github-release-notes-template/)。GitHub 的 Release 有单独的标题栏，版本号写在那里，正文从二级标题开始。不适用的章节直接删除。
+模板改自 [GitHubStart 的 Release Notes 指南](https://githubstart.com/zh-Hans/guides/github-release-notes-template/)。GitHub 的 Release 有单独的标题栏，版本号和发布日期写在那里，如 `v1.4.0 — 2026-12-25`，正文从二级标题开始。不适用的章节直接删除。
 
 ```markdown
 ## 重点变化
@@ -422,7 +422,7 @@ gh api repos/<owner>/csv-lint/releases/generate-notes \
 
 # 3. 创建草稿并上传产物；先行版本加 --prerelease
 gh release create v1.4.0 dist/* \
-  --draft --verify-tag --title "v1.4.0" --notes-file notes.md
+  --draft --verify-tag --title "v1.4.0 — $(date +%F)" --notes-file notes.md
 
 # 4. 核对 GitHub 上的实际文件名
 gh release view v1.4.0 --json assets --jq '.assets[].name'
