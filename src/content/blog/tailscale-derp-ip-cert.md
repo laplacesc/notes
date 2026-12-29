@@ -2,6 +2,7 @@
 title: 自建 Tailscale DERP 中继：无域名，用 IP 证书自动续期
 description: 在国内云服务器上部署 derper，不用域名，直接给公网 IP 申请 Let's Encrypt 证书并自动续期，再用 verify-clients 限制只有自己的设备能用。
 publishDate: '2026-12-23 00:15:00'
+updatedDate: '2026-12-29 18:00:00'
 tags:
 - 网络
 - tailscale
@@ -49,7 +50,7 @@ flowchart TB
 | 服务器 | 有固定公网 IP，使用 systemd 和 nftables。实测 Ubuntu 26.04，2 核 1 GiB 内存 |
 | Tailscale 账号 | 能编辑 tailnet 的策略文件 |
 
-实测版本：derper v1.106.7、Tailscale 1.106.6、Go 1.27.5。
+实测版本：derper v1.106.7、Tailscale 1.106.6、Go 1.27.5。`-acme-ip-certs` 参数从 derper v1.102 开始提供，更早的版本不能用本文的方法。
 
 在云厂商的防火墙或安全组放行以下入站端口，来源为 `0.0.0.0/0`：
 
@@ -58,8 +59,40 @@ flowchart TB
 | TCP | 443 | DERP 中继 |
 | UDP | 3478 | STUN，设备靠它测延迟、选中继 |
 | TCP | 80 | Let's Encrypt 验证，**续期也要用，必须一直开着** |
+| ICMP | 不适用 | 官方要求放行，出站也要允许 |
 
 以下命令除特别说明外，都在服务器上以 root 执行。
+
+先确认这三个端口没有被 Nginx 等服务占用，没有输出就是空闲：
+
+```bash
+ss -Hlntup '( sport = :80 or sport = :443 or sport = :3478 )'
+```
+
+自动申请证书时，derper 必须监听 443，验证也固定走 80，所以这两个端口不能换。
+
+再检查服务器自己的防火墙。它和云安全组是两道独立的关口，都要放行：
+
+```bash
+ufw status              # Ubuntu / Debian
+firewall-cmd --state    # RHEL 系
+```
+
+如果 ufw 是 `active`，执行：
+
+```bash
+ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 3478/udp
+```
+
+如果 firewalld 是 `running`，执行：
+
+```bash
+firewall-cmd --permanent --add-port=80/tcp --add-port=443/tcp --add-port=3478/udp
+firewall-cmd --reload
+```
+
+> [!WARNING/漏放 UDP 3478 不会报错]
+> derper 照常运行，证书也能签发，但设备测不到这台中继的延迟，流量会继续走境外的官方中继。
 
 ## 三、安装 Tailscale 客户端
 
@@ -100,6 +133,8 @@ cd / && chmod -R u+w $B && rm -rf $B
 
 `-p=1` 限制并行编译，避免 1 GiB 内存的机器被撑爆。
 
+使用 `-verify-clients` 时，官方要求 derper 和同机的 tailscaled 来自同一版源码。先用 `tailscale version` 查版本，再把命令里的 `@v1.106.7` 换成对应的版本号。我实测时两者差一个小版本，可以正常工作，但官方只测试同版本的组合。
+
 ## 五、让 derper 认得公网 IP
 
 derper 的 `-acme-ip-certs` 参数可以直接给 IP 申请证书，但它按**每条连接的本机地址**决定给哪个 IP 申请。云服务器的公网 IP 通常由云厂商做 NAT，网卡上只有内网 IP，于是它会去给内网 IP 申请证书，必然失败。
@@ -130,6 +165,8 @@ table ip derper {
 ```
 
 开头两行先声明再删除，是为了重复加载时不报错。如果公网 IP 本来就在网卡上，跳过这一节，并去掉下一节里的 `ExecStartPre` 和 `ExecStopPost`。
+
+官方文档要求 DERP 不要放在 NAT 或负载均衡后面，因为它们会改写客户端的源地址。这里的云厂商 NAT 是公网 IP 和内网 IP 一对一映射，只改目的地址，实测可用。多台机器共用出口 IP 的 NAT，以及负载均衡，都不适用本文。
 
 ## 六、配置 systemd 服务
 
@@ -214,7 +251,7 @@ tailscale netcheck
 tailscale ping --until-direct=false <另一台设备>
 ```
 
-- `netcheck` 的 `Nearest DERP` 应为新中继。
+- `netcheck` 的 `Nearest DERP` 应为新中继。它只说明设备能测到延迟，流量实际走哪里要看 `ping`。
 - `ping` 应显示 `via DERP(bj)`。如果显示的是 IP 和端口，说明两台设备已经直连，用不到中继。
 
 保存策略后，设备不会立刻切换。实测最慢的一台等了约 3 分钟，期间仍走原来的中继。
@@ -246,11 +283,24 @@ echo | openssl s_client -connect <服务器IP>:443 2>/dev/null | openssl x509 -n
 ```
 
 > [!NOTE/验证范围]
-> 截至发文，首次签发和重启后加载已有证书都已实测。自动续期的行为来自 derper v1.106.7 的源码（`cmd/derper/ipcert.go`），还没有等到第一次实际续期。整机重启也没有测试。
+> 首次签发、重启 derper 后加载已有证书、第一次自动续期都已实测。首张证书 12 月 29 日 15:05（北京时间）到期，derper 在 12 月 27 日 10:04 换上新证书，提前约 53 小时，期间进程没有重启。
+>
+> 没有实测的部分：续期失败后的重试（依据是 derper v1.106.7 的源码 `cmd/derper/ipcert.go`）、整机重启、本机防火墙的放行命令（这台服务器没有启用 ufw），以及第十一节的升级、回滚和卸载。
 
-### 为什么不用自签证书
+### 和自签证书怎么选
 
-derper 的 `-certmode manual` 会给 IP 生成有效期一年的自签证书，不需要开放 80 端口，但要在 `derpMap` 里用 `CertName` 固定证书指纹。每次换证书，指纹都会变，必须同步改策略文件，没法只在服务器上自动续期。
+不少教程和一键脚本给纯 IP 中继用自签证书，例如 [VPS-Tailscale-DERP-AutoSetup](https://github.com/bobvane/VPS-Tailscale-DERP-AutoSetup)。它的文档写着 derper 不支持给纯 IP 申请 Let's Encrypt 证书，这个说法从 derper v1.102 起已经过时。
+
+| 对比项 | IP 证书（本文） | 自签证书 |
+| --- | --- | --- |
+| derper 参数 | `-certmode letsencrypt -acme-ip-certs` | `-certmode manual` |
+| 80 端口 | 必须一直开放 | 不需要 |
+| 中继端口 | 只能用 443 | 可以换，在 `derpMap` 里用 `DERPPort` 指定 |
+| `derpMap` | 不用额外配置 | 要用 `CertName` 固定证书指纹 |
+| 有效期 | 约 6 天，自动续期 | derper 自动生成的是 1 年，自己生成可以更长 |
+| 更换证书 | 不用改策略文件 | 指纹会变，必须同步改策略文件 |
+
+能开放 80 和 443 就用 IP 证书。端口开不了时再用自签证书，并记下到期时间：指纹对得上但证书过期，设备同样会拒绝连接。不要用 `InsecureForTests` 跳过校验，它只供 Tailscale 自己的测试使用。
 
 从自签切换过来时注意两点：
 
@@ -261,21 +311,68 @@ derper 的 `-certmode manual` 会给 IP 生成有效期一年的自签证书，�
 
 | 现象 | 常见原因 | 检查方法 |
 | --- | --- | --- |
-| 外网连不上 443 | 云防火墙没有放行 | 在服务器上运行 `tcpdump -nni eth0 tcp port 443`，看有没有包到达 |
+| derper 反复重启 | 端口被占用，或 `ExecStartPre` 执行失败 | `journalctl -u derper`，再用第二节的 `ss` 命令查端口 |
+| 外网连不上 443 | 云安全组或本机防火墙没有放行 | 在服务器上运行 `tcpdump -nni eth0 tcp port 443` |
 | `netcheck` 里没有新中继的延迟 | UDP 3478 没有放行 | 同上，改抓 `udp port 3478` |
 | 证书申请失败 | TCP 80 没有放行，或 DNAT 没生效 | `journalctl -u derper`、`nft list table ip derper` |
-| 日志出现 `not authorized` | 设备不在 tailnet 里，或服务器上的 tailscaled 掉线 | `tailscale status` |
+| 日志出现 `not authorized` | 设备不在 tailnet 里，或访问规则让 `derp-bj` 看不到它 | 在服务器上运行 `tailscale status`，看有没有这台设备 |
+| 日志出现 `failed to query local tailscaled` | 服务器上的 tailscaled 没有运行 | `systemctl status tailscaled` |
+
+`tcpdump` 在本机防火墙之前抓包：抓不到包，查云安全组；有包进来却没有回应，查 ufw 或 firewalld。
 
 用 `tailscale debug derp 900` 诊断时，服务器日志也会出现几条 `not authorized`。这个命令使用临时密钥，被拒绝是正常的。
 
 ## 十一、维护
 
-- **升级：** derper 不会自动更新，需要按第四节重新编译，再执行 `systemctl restart derper`。重启时中继连接会短暂断开。
 - **不要移除服务器节点：** 在后台删除 `derp-bj` 或让它退出登录，中继就会拒绝所有设备。
 - **带宽：** 中继速度受服务器公网带宽限制，大文件传输尽量让设备直连。
+- **功能限制：** 自建中继不支持跨 tailnet 共享设备、Mullvad 出口节点和区域路由，这是 Tailscale 的限制。
+
+### 升级和回滚
+
+derper 不会自动更新，升级 Tailscale 时要一起重新编译。先升级客户端，并备份当前的 derper：
+
+```bash
+apt-get update && apt-get install -y --only-upgrade tailscale
+tailscale version
+cp -a /usr/local/bin/derper /usr/local/bin/derper.bak
+```
+
+按第四节编译相同版本，然后重启并检查。重启时中继连接会短暂断开：
+
+```bash
+derper -version    # 开头的版本号应与 tailscale version 一致
+systemctl restart derper
+systemctl is-active derper
+curl -sS -m 60 -o /dev/null -w '%{http_code}\n' https://<服务器IP>/
+```
+
+如果版本号还是旧的，说明编译或安装没有成功，先回到第四节排查。版本号正确但没有得到 `active` 和 `200` 时，换回旧版本：
+
+```bash
+mv /usr/local/bin/derper.bak /usr/local/bin/derper
+systemctl restart derper
+```
+
+### 卸载
+
+先从策略文件里删掉 `derpMap` 中的 `900` 区域，等设备切回官方中继，再清理服务器：
+
+```bash
+systemctl disable --now derper
+systemctl clean --what=state derper    # 删除私钥和证书
+rm -f /etc/systemd/system/derper.service /etc/derper.nft /usr/local/bin/derper /usr/local/bin/derper.bak
+systemctl daemon-reload
+tailscale logout
+apt-get purge -y tailscale
+```
+
+停止服务时，`ExecStopPost` 会删掉 DNAT 规则和 `lo` 上的公网 IP。如果这台服务器还要留在 tailnet 里，不要执行最后两行。最后在云安全组里关掉不再使用的端口。
 
 ## 十二、参考资料
 
-- [Tailscale：Custom DERP servers](https://tailscale.com/s/custom-derp)
+- [Tailscale：Custom DERP servers](https://tailscale.com/docs/reference/derp-servers/custom-derp-servers)
+- [derper README：部署注意事项](https://github.com/tailscale/tailscale/blob/v1.106.7/cmd/derper/README.md)
 - [derper 源码](https://github.com/tailscale/tailscale/tree/v1.106.7/cmd/derper)
 - [Let's Encrypt：Profiles](https://letsencrypt.org/docs/profiles/)
+- [VPS-Tailscale-DERP-AutoSetup](https://github.com/bobvane/VPS-Tailscale-DERP-AutoSetup)：Docker 一键脚本，本文的防火墙检查、升级回滚和卸载步骤参考了它
