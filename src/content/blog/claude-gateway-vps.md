@@ -1,19 +1,24 @@
 ---
-title: VPS 部署 Claude 反代：ShellCrash、CLIProxyAPI 与 magpie
-description: 在一台全新的国内 VPS 上，用 ShellCrash 透明代理出站流量，CLIProxyAPI 管理 Claude OAuth，magpie 分发网关 key，再经 Cloudflare Tunnel 对外提供 HTTPS，不开放任何入站业务端口。
+title: VPS 部署 Claude 反代：CLIProxyAPI 与 magpie
+description: 用 CLIProxyAPI 管理 Claude OAuth，magpie 分发网关 key，再经 Cloudflare Tunnel 对外提供 HTTPS。国外 VPS 可直连 Anthropic，国内 VPS 则先架一层 ShellCrash 透明代理。
 publishDate: '2026-12-22 13:50:00'
 tags:
 - 网络
 - claude
-- shellcrash
-- mihomo
 - cliproxyapi
 - magpie
 - cloudflare-tunnel
 - docker-compose
+- shellcrash
+- mihomo
 ---
 
-本文从一台空白 VPS 开始，搭一个给 Claude Code 用的反代。步骤整理自 2026-12-22 的一次实际部署，当时踩到的坑已经提前写进配置。文中的 IP、域名、UUID 和密钥都是占位符。
+本文从一台空白的 VPS 开始，搭一个给 Claude Code 用的反代。按线路分两种方案，后面的 CLIProxyAPI、magpie 和 Cloudflare Tunnel 部分完全相同：
+
+- **国外 VPS**：能直连 `api.anthropic.com`，出站不需要代理，跳过第三节。
+- **国内 VPS**：需要先装 ShellCrash 做透明代理，见第三节。
+
+步骤整理自 2026-12 的一次实际部署，当时踩到的坑已经提前写进配置。文中的 IP、域名、UUID 和密钥都是占位符。
 
 > [!WARNING/使用前确认]
 > 用订阅账号的 OAuth 凭据做反代，可能不符合服务商条款，账号有被限制的风险。请先阅读 Anthropic 的服务条款和当地法规。本文只讨论自用场景。
@@ -22,7 +27,7 @@ tags:
 
 ```mermaid
 flowchart TB
-  accTitle: Claude Code 经 Cloudflare Tunnel 进入 magpie 和 CLIProxyAPI，再由 ShellCrash 透明代理出站
+  accTitle: Claude Code 经 Cloudflare Tunnel 进入 magpie 和 CLIProxyAPI，国外 VPS 直连 api.anthropic.com，国内 VPS 经 ShellCrash 透明代理
   A["Claude Code"]
   B["Cloudflare"]
   C["VPS：cloudflared<br/>host 网络"]
@@ -38,11 +43,12 @@ flowchart TB
   E -->|"透明代理 :7892"| F
   F -->|"GEOSITE,anthropic,AI"| G
   G --> H
+  E -.->|"国外 VPS 直连"| H
 ```
 
 | 组件 | 作用 | 监听地址 |
 | --- | --- | --- |
-| ShellCrash（Mihomo 内核） | 透明代理宿主机和容器的出站流量 | `7890`、`7892`、`7893`、`5335`，仅本机和 Docker 网桥可访问 |
+| ShellCrash（Mihomo 内核） | 透明代理宿主机和容器的出站流量（仅国内 VPS） | `7890`、`7892`、`7893`、`5335`，仅本机和 Docker 网桥可访问 |
 | CLIProxyAPI（CPA） | 保存并刷新 Claude OAuth 凭据，提供 Anthropic 兼容接口 | `127.0.0.1:8317` |
 | Oh My CPA | CPA 的 Web 控制台 | `127.0.0.1:8080` |
 | magpie | 对外网关，给每个客户端发独立的 key，可设限额 | `127.0.0.1:3430`（管理页和网关，经隧道公开）、`127.0.0.1:3425`（仅网关，本机使用） |
@@ -54,8 +60,9 @@ flowchart TB
 
 | 项目 | 要求 |
 | --- | --- |
-| VPS | `amd64`，使用 systemd 和 nftables。实测 Ubuntu 26.04，内存 3.6 GiB |
-| 代理节点 | 一个能访问 `api.anthropic.com` 的节点。自建方法见 [VLESS Reality 自建节点部署教程](/blog/vless-reality) |
+| VPS | `amd64`，使用 systemd 和 nftables（国内 VPS 用 ShellCrash 时需要）。实测 Ubuntu 26.04，内存 3.6 GiB |
+| 线路 | 国外 VPS 需能直连 `api.anthropic.com`；国内 VPS 需要下面的代理节点 |
+| 代理节点 | 能访问 `api.anthropic.com` 的节点，仅国内 VPS 需要。自建方法见 [VLESS Reality 自建节点部署教程](/blog/vless-reality) |
 | 域名 | 托管在 Cloudflare，下文用 `magpie.example.com` |
 | Claude 账号 | 能完成 OAuth 登录 |
 
@@ -63,7 +70,9 @@ flowchart TB
 
 以下命令除特别说明外，都在 VPS 上以 root 执行。
 
-## 三、部署 ShellCrash
+## 三、国内 VPS：部署 ShellCrash
+
+国内 VPS 直连 `api.anthropic.com` 不通，也不方便直接拉 Docker 镜像，需要这层透明代理。国外 VPS 可以跳过本节，直接看第四节。
 
 ### 1. 安装脚本
 
@@ -318,7 +327,7 @@ apt-get update
 apt-get install -y docker.io docker-compose-v2
 ```
 
-让 Docker 守护进程显式走代理拉镜像：
+国外 VPS 能直连 Docker Hub，不需要给守护进程配置代理。国内 VPS 让 Docker 守护进程显式走代理拉镜像：
 
 ```bash
 mkdir -p /etc/systemd/system/docker.service.d
@@ -332,7 +341,7 @@ systemctl daemon-reload
 systemctl restart docker
 ```
 
-这只影响拉镜像。容器内的出站流量由上一节的 `vm_redir` 接管，不需要给每个容器设置代理变量。
+这只影响拉镜像。容器内的出站流量由第三节的 `vm_redir` 接管，不需要给每个容器设置代理变量。
 
 ## 五、部署 CLIProxyAPI
 
@@ -550,13 +559,13 @@ curl -s https://magpie.example.com/v1/messages \
 
 | 现象 | 常见原因 | 检查方法 |
 | --- | --- | --- |
-| 宿主机访问 `api.anthropic.com` 超时 | 节点不可用，或规则没有命中代理组 | 在面板测节点延迟，查看连接命中的规则 |
-| 宿主机正常，容器超时 | `vm_redir` 未开，或容器网段不在 `vm_ipv4` 内 | `nft list chain inet shellcrash prerouting_vm` |
+| 宿主机访问 `api.anthropic.com` 超时 | 节点不可用，或规则没有命中代理组（国内 VPS） | 在面板测节点延迟，查看连接命中的规则 |
+| 宿主机正常，容器超时 | `vm_redir` 未开，或容器网段不在 `vm_ipv4` 内（国内 VPS） | `nft list chain inet shellcrash prerouting_vm` |
 | magpie 返回 502 | provider 地址写错，或仍指向旧机器 | `docker exec magpie magpie provider show cpa` |
 | magpie 返回 401 | 没带网关 key，或 key 已停用 | `docker exec magpie magpie gateway-key list` |
 | CPA 返回 401 | magpie 中保存的业务 key 不对，或 OAuth 凭据失效 | 在 Oh My CPA 查看请求记录和凭据状态 |
-| 隧道 `/ready` 返回 503 | `argotunnel.com` 被解析成假 IP | `getent ahostsv4 region1.v2.argotunnel.com` |
-| `dig @8.8.8.8` 超时 | 防火墙按源地址放行，误丢了本机查询 | `nft list table inet ipproxy` 看丢弃计数 |
+| 隧道 `/ready` 返回 503 | `argotunnel.com` 被解析成假 IP（国内 VPS） | `getent ahostsv4 region1.v2.argotunnel.com` |
+| `dig @8.8.8.8` 超时 | 防火墙按源地址放行，误丢了本机查询（国内 VPS） | `nft list table inet ipproxy` 看丢弃计数 |
 
 ## 十、备份与迁移
 
@@ -568,9 +577,18 @@ curl -s https://magpie.example.com/v1/messages \
 | Docker 卷 `oh-my-cpa_oh-my-cpa-data` | 控制台数据库 |
 | `/opt/magpie/.env`、`config/` | 管理页 key、provider、网关 key、用量记录 |
 | `/opt/cloudflared/.env` | 隧道 token |
-| `/etc/ShellCrash/yamls/config.yaml`、`/etc/ShellCrash/configs/ShellCrash.cfg` | 代理配置 |
+| `/etc/ShellCrash/yamls/config.yaml`、`/etc/ShellCrash/configs/ShellCrash.cfg` | 代理配置（仅国内 VPS） |
 
 迁移到新机器时，**先停掉旧机器的容器，再复制数据，最后启动新机器**。两边同时使用同一份 OAuth 凭据时，任何一边刷新 token 都可能让另一边失效；运行中复制 SQLite 文件，也可能得到不一致的数据库。
+
+复制 Docker 卷时还要注意属主：`docker volume create` 建出来的 `_data` 目录属主是 root，而 oh-my-cpa 容器以 uid 10001 运行。只拷文件、没带上目录属主时会启动失败（日志报 `ping sqlite: apply SQLite pragma "PRAGMA auto_vacuum = INCREMENTAL": attempt to write a readonly database`）；`rsync -a --numeric-ids` 会连属主一起带过去，用 `cp` 或 `tar` 只拷文件的话，恢复后补一条 `chown`：
+
+```bash
+docker volume create oh-my-cpa_oh-my-cpa-data
+rsync -a --numeric-ids root@<旧服务器IP>:/var/lib/docker/volumes/oh-my-cpa_oh-my-cpa-data/_data/ \
+  /var/lib/docker/volumes/oh-my-cpa_oh-my-cpa-data/_data/
+chown 10001:10001 /var/lib/docker/volumes/oh-my-cpa_oh-my-cpa-data/_data
+```
 
 升级前先备份，再到对应目录执行：
 
