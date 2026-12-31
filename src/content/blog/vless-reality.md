@@ -170,27 +170,40 @@ certbot reconfigure --cert-name node.example.com --webroot -w /var/www/html \
 
 ### 4.4 面板 IP 证书改用 webroot 续期
 
-3x-ui 安装时，acme.sh 用 standalone 模式签发面板的 IP 证书，续期时要自己监听 `80`。Nginx 占用 `80` 后，续期会一直报 `tcp port 80 is already used`，而 cron 丢弃了标准输出，不容易发现。这张证书由 acme.sh 管理，与第 4.1 节 Certbot 管理的域名证书无关。
+3x-ui 安装时，acme.sh 用 standalone 模式签发面板的 IP 证书，续期时要自己监听 `80`。Nginx 占用 `80` 后，续期会一直报 `tcp port 80 is already used`，而定时任务的输出没人盯着，不容易发现。这张证书由 acme.sh 管理，与第 4.1 节 Certbot 管理的域名证书无关。
+
+3x-ui `v3.13.5` 起，面板 IP 证书改由一套托管脚本管理：证书在 `/root/cert/ip/.xui-ip-ssl/` 下（`current` 指向当前版本目录），acme.sh 配置是同目录里的 `acme/${IP}_ecc/${IP}.conf`，每小时由 `/root/cert/ip/.xui-ip-ssl/renew-v1` 续期。旧版本才直接用 `/root/.acme.sh/${IP}_ecc/${IP}.conf`；`/root/.acme.sh/acme.sh --cron --home /root/.acme.sh` 看不到新路径下的证书。
 
 把续期方式改为 webroot，由 Nginx 响应验证请求：
 
 ```bash
 IP=<服务器IP>
-CONF=/root/.acme.sh/${IP}_ecc/${IP}.conf
+CONF=/root/cert/ip/.xui-ip-ssl/current/acme/${IP}_ecc/${IP}.conf
+# 旧版本：CONF=/root/.acme.sh/${IP}_ecc/${IP}.conf
 sed -i "s#^Le_Webroot=.*#Le_Webroot='/var/www/html'#" "$CONF"
 grep '^Le_Webroot' "$CONF"
 ```
 
 第 4.2 节的 `80` 站点是唯一监听 `80` 的站点，用 IP 访问时也由它响应，不需要另加配置。如果还有其他站点监听 `80`，要确认用 IP 访问 `/.well-known/acme-challenge/` 时读取的也是 `/var/www/html`。
 
-然后运行 cron 使用的同一条命令，并查看证书到期时间：
+后续自动续期会沿用这个改动（续期时从上一代复制 `acme` 目录）。但用 `x-ui` 菜单的「SSL Certificate for IP Address」重签，或者重跑安装脚本，都会用全新配置重新跑 `--issue --standalone`，不带 `Le_Webroot`，事后要再改一次。standalone 需要占用 `80`，重签前先停掉 Nginx。
+
+然后运行续期脚本并查看证书到期时间：
 
 ```bash
-/root/.acme.sh/acme.sh --cron --home /root/.acme.sh
+/root/cert/ip/.xui-ip-ssl/renew-v1          # 旧版本用 /root/.acme.sh/acme.sh --cron --home /root/.acme.sh
 openssl x509 -in /root/cert/ip/fullchain.pem -noout -enddate
 ```
 
-证书已过期或到了续期时间，会立即续期并重启 `x-ui`，代理会短暂断开；还没到时间则显示 `Skipping`，之后由 cron 自动续期。过几天再查一次到期时间，确认日期已经更新。
+证书已过期或到了续期时间，会立即续期并重启 `x-ui`，代理会短暂断开；还没到时间则显示 `Skipping`，之后由 cron 自动续期。`renew-v1` 没有强制续期参数，想马上确认 webroot 能不能用，可以把 `current/acme` 复制到临时目录，用同一份配置强制续期，不影响线上证书：
+
+```bash
+cp -a /root/cert/ip/.xui-ip-ssl/current/acme /tmp/acme-test
+/root/.acme.sh/acme.sh --home /root/.acme.sh --cert-home /tmp/acme-test --renew -d "$IP" --ecc --force
+rm -rf /tmp/acme-test
+```
+
+或过几天再查一次到期时间，确认日期已经更新。
 
 ## 5. 创建 VLESS + Reality 入站
 
@@ -234,6 +247,7 @@ openssl x509 -in /root/cert/ip/fullchain.pem -noout -enddate
 | `v26.7.11`、`v26.7.28` | [未填写 `minClientVer` 时默认要求 `26.3.27`](https://github.com/XTLS/Xray-core/commit/af7eb68028732a8ee3c0e5d6ab2b8a657bb2e770)。Mihomo `v1.19.34` 在 Reality 握手中上报 `1.8.2`，会被拒绝。 | 这里比较的不是 Mihomo 的发行版本。若必须暂留这两个版本，可显式设 `minClientVer: "0.0.0"` 解除该版本门槛；不要把它当成新版握手失败的通用修复。 |
 | `v26.9.9`、`v26.9.30` | 不再默认设置 `minClientVer`，但[客户端的 TLS `ClientHello` 必须带 `X25519MLKEM768` 的 `key_share`](https://github.com/XTLS/REALITY/blob/8cdf7bf9c7f0/tls.go#L214-L238)，只有普通 `X25519` 不够。 | 检查客户端实际使用的 TLS 指纹及配置，见第 6.3 节。改 `minClientVer` 不会补上这个 `key_share`。 |
 | `v26.10.21`、`v26.10.31`、`v26.11.9` | [仍有](https://github.com/XTLS/REALITY/blob/4bb46b2afd8b/tls.go#L215-L239) `X25519MLKEM768` 握手检查，也未恢复默认 `minClientVer`。 | [v26.10.21](https://github.com/XTLS/Xray-core/releases/tag/v26.10.21) 更新了内置根证书，[v26.10.31](https://github.com/XTLS/Xray-core/releases/tag/v26.10.31) 默认关闭 MPTCP。选择内核时兼顾安全修复和实际客户端验证，不要仅凭版本号判断能否连接。 |
+| `v26.12.22`（3x-ui `v3.13.5` 内置） | 未单独测不带 `X25519MLKEM768` 的握手。 | 实测 Mihomo `v1.19.36` 配 `support-x25519mlkem768: true` 可正常代理；其余同上一行。 |
 
 **不用换证书。** 这里的 `X25519MLKEM768` 是 TLS 密钥交换组，不是证书类型。普通 HTTPS 访问由 `target`（本机 Nginx）提供第 4 节的 Let’s Encrypt 证书；Reality 客户端则用自己的握手校验机制认证服务端。普通 TLS 的 [`allowInsecure` 弃用](https://xtls.github.io/config/transports/tls.html)与这两项兼容性检查无关。
 
@@ -267,6 +281,7 @@ proxies:
     reality-opts:
       public-key: <公钥>
       short-id: <Short ID>
+      support-x25519mlkem768: true
     servername: node.example.com
     client-fingerprint: chrome
 
