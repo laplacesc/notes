@@ -186,7 +186,7 @@ grep '^Le_Webroot' "$CONF"
 
 第 4.2 节的 `80` 站点是唯一监听 `80` 的站点，用 IP 访问时也由它响应，不需要另加配置。如果还有其他站点监听 `80`，要确认用 IP 访问 `/.well-known/acme-challenge/` 时读取的也是 `/var/www/html`。
 
-后续自动续期会沿用这个改动（续期时从上一代复制 `acme` 目录）。但用 `x-ui` 菜单的「SSL Certificate for IP Address」重签，或者重跑安装脚本，都会用全新配置重新跑 `--issue --standalone`，不带 `Le_Webroot`，事后要再改一次。standalone 需要占用 `80`，重签前先停掉 Nginx。
+后续自动续期会沿用这个改动（续期时从上一代复制 `acme` 目录）。但用 `x-ui` 菜单第 20 项「SSL Certificate Management」→ 第 6 项「Get SSL for IP Address」重签，或者重跑安装脚本，都会用全新配置重新跑 `--issue --standalone`，不带 `Le_Webroot`，事后要再改一次。standalone 需要占用 `80`，重签前先停掉 Nginx。
 
 然后运行续期脚本并查看证书到期时间：
 
